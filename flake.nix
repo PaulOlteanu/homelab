@@ -1,71 +1,107 @@
 {
+  description = "Homelab infrastructure and NixOS VM configurations";
+
   inputs = {
-    nixpkgs.url = "nixpkgs/nixos-unstable";
-    nixos-generators = {
-      url = "github:nix-community/nixos-generators";
+    nixpkgs.url = "github:NixOS/nixpkgs/nixos-unstable";
+    disko = {
+      url = "github:nix-community/disko";
       inputs.nixpkgs.follows = "nixpkgs";
     };
-    deploy-rs.url = "github:serokell/deploy-rs";
+    deploy-rs = {
+      url = "github:serokell/deploy-rs";
+      inputs.nixpkgs.follows = "nixpkgs";
+    };
   };
 
   outputs = {
     self,
     nixpkgs,
-    nixos-generators,
+    disko,
     deploy-rs,
     ...
   }: let
-    system = "x86_64-linux";
+    targetSystem = "x86_64-linux";
+    supportedSystems = [
+      "aarch64-darwin"
+      "x86_64-darwin"
+      "x86_64-linux"
+      "aarch64-linux"
+    ];
+    forAllSystems = nixpkgs.lib.genAttrs supportedSystems;
+    hosts = ["o11y"];
 
-    pkgs = import nixpkgs {inherit system;};
+    targetPkgs = import nixpkgs {
+      system = targetSystem;
+    };
 
     deployPkgs = import nixpkgs {
-      inherit system;
+      system = targetSystem;
       overlays = [
-        deploy-rs.overlay
+        deploy-rs.overlays.default
         (final: prev: {
           deploy-rs = {
-            inherit (pkgs) deploy-rs;
+            inherit (targetPkgs) deploy-rs;
             lib = prev.deploy-rs.lib;
           };
         })
       ];
     };
 
-    system-names = ["nixos-1" "nixos-2" "nixos-3"];
-
-    mkSystem = name:
+    mkHost = name:
       nixpkgs.lib.nixosSystem {
-        system = "x86_64-linux";
+        system = targetSystem;
         modules = [
-          ./configurations/base.nix
-          ./configurations/common.nix
-          ./configurations/${name}.nix
+          disko.nixosModules.disko
+          ./nixos/disko.nix
+          ./nixos/common.nix
+          ./nixos/hosts/${name}.nix
         ];
       };
 
     mkDeploy = name: {
-      hostname = name;
+      hostname = "${name}.local";
+      remoteBuild = true;
+      magicRollback = true;
       profiles.system = {
         user = "root";
-        sshUser = "nixos";
+        sshUser = "admin";
         path = deployPkgs.deploy-rs.lib.activate.nixos self.nixosConfigurations.${name};
       };
     };
   in {
-    packages.x86_64-linux = {
-      proxmox-img = nixos-generators.nixosGenerate {
-        system = "x86_64-linux";
-        modules = [
-          ./configurations/base.nix
-        ];
-        format = "proxmox";
+    nixosConfigurations = nixpkgs.lib.genAttrs hosts mkHost;
+    deploy.nodes = nixpkgs.lib.genAttrs hosts mkDeploy;
+
+    checks.${targetSystem} = deploy-rs.lib.${targetSystem}.deployChecks self.deploy;
+
+    apps = forAllSystems (system: let
+      pkgs = import nixpkgs {inherit system;};
+    in {
+      deploy-rs = {
+        type = "app";
+        program = "${pkgs.deploy-rs}/bin/deploy";
       };
-    };
+      nixos-anywhere = {
+        type = "app";
+        program = "${pkgs.nixos-anywhere}/bin/nixos-anywhere";
+      };
+    });
 
-    nixosConfigurations = nixpkgs.lib.genAttrs system-names mkSystem;
-    deploy.nodes = nixpkgs.lib.genAttrs system-names mkDeploy;
-
-    checks = builtins.mapAttrs (system: deployLib: deployLib.deployChecks self.deploy) deploy-rs.lib;
+    devShells = forAllSystems (system: let
+      pkgs = import nixpkgs {inherit system;};
+    in {
+      default = pkgs.mkShell {
+        packages = with pkgs; [
+          opentofu
+          ansible
+          just
+          jq
+          jujutsu
+          alejandra
+          pkgs.deploy-rs
+          nixos-anywhere
+        ];
+      };
+    });
   };
 }
