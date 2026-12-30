@@ -4,7 +4,7 @@
   ...
 }: let
   hosts = builtins.fromJSON (builtins.readFile ../../hosts.json);
-  o11yCfg = hosts.vms.o11y;
+  labDomain = hosts.domain;
   remoteNodeTargets =
     lib.mapAttrsToList (name: cfg: {
       targets = ["${cfg.ip}:9100"];
@@ -57,30 +57,32 @@
       };
     }
     {
+      name = "traefik.json";
+      path = fetchDashboard {
+        id = 17346;
+        revision = 9;
+        hash = "sha256-OtMp0nNxIPMvZ6qwg/JFtVTqXE7IN4/u5xlu9ruffak=";
+      };
+    }
+    {
       name = "proxmox-ve.json";
       path = ../dashboards/proxmox-ve.json;
     }
   ];
 in {
+  homelab.proxy.grafana.port = 3000;
+
   networking = {
     hostName = "o11y";
-    useDHCP = false;
-    useNetworkd = true;
-    firewall.allowedTCPPorts = [
-      3000 # Grafana UI
-      8428 # VictoriaMetrics HTTP API / ingestion
-      9428 # VictoriaLogs HTTP API / ingestion
-    ];
-  };
-
-  systemd.network = {
-    enable = true;
-    networks."10-lan" = {
-      matchConfig.Type = "ether";
-      address = ["${o11yCfg.ip}/24"];
-      gateway = ["10.0.10.1"];
-      dns = ["10.0.10.1"];
-      networkConfig.IPv6AcceptRA = true;
+    firewall = {
+      allowedTCPPorts = [
+        8428 # VictoriaMetrics HTTP API / ingestion
+        9428 # VictoriaLogs HTTP API / ingestion
+      ];
+      extraInputRules = ''
+        # Allow edge (Traefik) to proxy Grafana UI
+        ip saddr ${hosts.vms.edge.ip} tcp dport 3000 accept
+      '';
     };
   };
 
@@ -103,6 +105,17 @@ in {
         {
           job_name = "victorialogs";
           static_configs = [{targets = ["127.0.0.1:9428"];}];
+        }
+        {
+          job_name = "traefik";
+          static_configs = [
+            {
+              targets = ["${hosts.vms.edge.ip}:8082"];
+              labels = {
+                instance = "edge";
+              };
+            }
+          ];
         }
         {
           job_name = "node";
@@ -152,7 +165,6 @@ in {
     declarativePlugins = with pkgs.grafanaPlugins; [
       # Grafana 12+ split Prometheus out of core into an external plugin — do not remove
       prometheus
-      victoriametrics-metrics-datasource
       victoriametrics-logs-datasource
     ];
 
@@ -160,8 +172,8 @@ in {
       server = {
         http_addr = "0.0.0.0";
         http_port = 3000;
-        domain = "grafana.lab.paulolteanu.ca";
-        root_url = "https://grafana.lab.paulolteanu.ca";
+        domain = "grafana.${labDomain}";
+        root_url = "https://grafana.${labDomain}";
       };
       security = {
         secret_key = "$__file{/var/lib/grafana/secret_key}";
@@ -186,13 +198,6 @@ in {
             access = "proxy";
             url = "http://127.0.0.1:8428";
             isDefault = true;
-          }
-          {
-            name = "VictoriaMetrics (Native)";
-            type = "victoriametrics-metrics-datasource";
-            access = "proxy";
-            url = "http://127.0.0.1:8428";
-            isDefault = false;
           }
           {
             name = "VictoriaLogs";

@@ -1,7 +1,3 @@
-locals {
-  lab_domain = "lab.paulolteanu.ca"
-}
-
 # Wildcard DNS record pointing *.lab.paulolteanu.ca to Traefik on edge (DNS-only)
 resource "cloudflare_dns_record" "lab_wildcard" {
   zone_id = var.cloudflare_zone_id

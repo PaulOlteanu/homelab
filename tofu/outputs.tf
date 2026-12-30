@@ -12,26 +12,17 @@ output "pbs" {
 
 output "o11y" {
   description = "Observability VM"
-  value = {
-    vm_id       = module.o11y.vm_id
-    ip_address  = module.o11y.ip_address
-    grafana_url = "https://grafana.${local.lab_domain}"
-  }
+  value       = module.vms.o11y
 }
 
 output "edge" {
   description = "Edge VM (Traefik + Cloudflare Mesh)"
-  value = {
-    vm_id      = module.edge.vm_id
-    ip_address = module.edge.ip_address
-    urls = {
-      grafana = "https://grafana.lab.paulolteanu.ca"
-      titan1  = "https://titan1.lab.paulolteanu.ca"
-      titan2  = "https://titan2.lab.paulolteanu.ca"
-      pbs1    = "https://pbs1.lab.paulolteanu.ca"
-      pbs2    = "https://pbs2.lab.paulolteanu.ca"
-    }
-  }
+  value       = module.vms.edge
+}
+
+output "builder" {
+  description = "NixOS remote builder & Harmonia binary cache VM"
+  value       = module.vms.builder
 }
 
 output "pbs_encryption_keys" {

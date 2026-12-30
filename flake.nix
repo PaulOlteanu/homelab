@@ -34,7 +34,7 @@
     ];
     forAllSystems = nixpkgs.lib.genAttrs supportedSystems;
     inventory = builtins.fromJSON (builtins.readFile ./hosts.json);
-    hosts = ["o11y" "edge"];
+    hosts = builtins.attrNames inventory.vms;
 
     targetPkgs = import nixpkgs {
       system = targetSystem;
@@ -56,6 +56,7 @@
     mkHost = name:
       nixpkgs.lib.nixosSystem {
         system = targetSystem;
+        specialArgs = {inherit self;};
         modules = [
           disko.nixosModules.disko
           sops-nix.nixosModules.sops
@@ -67,7 +68,7 @@
 
     mkDeploy = name: {
       hostname = inventory.vms.${name}.ip;
-      remoteBuild = true;
+      remoteBuild = false;
       magicRollback = true;
       profiles.system = {
         user = "root";

@@ -61,28 +61,11 @@
           - smartmontools
         state: present
 
-    - name: Harden sshd
-      ansible.builtin.copy:
-        dest: /etc/ssh/sshd_config.d/00-hardening.conf
-        mode: "0644"
-        content: |
-          PasswordAuthentication no
-          KbdInteractiveAuthentication no
-          PermitRootLogin prohibit-password
-        validate: "sshd -t -f %s"
-      notify: Reload ssh
-
     - name: Enable smartmontools
       ansible.builtin.systemd:
         name: smartmontools
         enabled: true
         state: started
-
-  handlers:
-    - name: Reload ssh
-      ansible.builtin.systemd:
-        name: ssh
-        state: reloaded
 
 - name: Configure PBS hosts
   hosts: pbs
@@ -90,6 +73,7 @@
 
   vars:
     ssh_public_keys: "{{ lookup('file', playbook_dir + '/../ssh-keys.json') | from_json }}"
+    lab_domain: "{{ (lookup('file', playbook_dir + '/../hosts.json') | from_json).domain }}"
     pbs_root_password: "{{ lookup('env', 'TF_VAR_pbs_root_password') }}"
     pbs_backup_password: "{{ lookup('env', 'TF_VAR_pbs_backup_password') }}"
 
@@ -140,7 +124,7 @@
     - name: Set PBS root password for web UI login
       ansible.builtin.user:
         name: root
-        password: "{{ pbs_root_password | password_hash('sha512', (pbs_root_password | hash('sha256'))[:16]) }}"
+        password: "{{ pbs_root_password | password_hash('sha512', (inventory_hostname | hash('sha256'))[:16]) }}"
       when: pbs_root_password | length > 0
       no_log: true
 
@@ -160,6 +144,15 @@
         - "'pve-backup@pbs' not in pbs_users.stdout"
       no_log: true
 
+    - name: Update pve-backup@pbs password
+      ansible.builtin.shell: proxmox-backup-manager user update pve-backup@pbs --password "$PBS_PW"
+      environment:
+        PBS_PW: "{{ pbs_backup_password }}"
+      when:
+        - pbs_backup_password | length > 0
+        - "'pve-backup@pbs' in pbs_users.stdout"
+      no_log: true
+
     - name: Ensure pve-backup@pbs has DatastoreBackup ACL
       ansible.builtin.command: proxmox-backup-manager acl update /datastore/backups DatastoreBackup --auth-id pve-backup@pbs
       changed_when: false
@@ -173,7 +166,7 @@
         mode: "0640"
         content: |
           influxdb-http: victoriametrics
-              url http://o11y.lab.paulolteanu.ca:8428
+              url http://o11y.{{ lab_domain }}:8428
               organization homelab
               bucket pbs
       notify: Restart proxmox-backup-proxy
@@ -184,11 +177,25 @@
         name: proxmox-backup-proxy
         state: restarted
 
-- name: Configure host metrics and log forwarding
+- name: Configure SSH hardening, host metrics, and log forwarding
   hosts: proxmox:pbs
   become: true
 
+  vars:
+    lab_domain: "{{ (lookup('file', playbook_dir + '/../hosts.json') | from_json).domain }}"
+
   tasks:
+    - name: Harden sshd
+      ansible.builtin.copy:
+        dest: /etc/ssh/sshd_config.d/00-hardening.conf
+        mode: "0644"
+        content: |
+          PasswordAuthentication no
+          KbdInteractiveAuthentication no
+          PermitRootLogin prohibit-password
+        validate: "sshd -t -f %s"
+      notify: Reload ssh
+
     - name: Remove unused mDNS / Avahi packages
       ansible.builtin.apt:
         name:
@@ -212,7 +219,7 @@
         mode: "0644"
         content: |
           [Upload]
-          URL=http://o11y.lab.paulolteanu.ca:9428/insert/journald
+          URL=http://o11y.{{ lab_domain }}:9428/insert/journald
       notify: Restart systemd-journal-upload
 
     - name: Ensure systemd-journal-upload drop-in directory exists
@@ -244,6 +251,11 @@
         - systemd-journal-upload
 
   handlers:
+    - name: Reload ssh
+      ansible.builtin.systemd:
+        name: ssh
+        state: reloaded
+
     - name: Restart systemd-journal-upload
       ansible.builtin.systemd:
         name: systemd-journal-upload

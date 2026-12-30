@@ -1,7 +1,8 @@
 locals {
   ssh_public_keys = jsondecode(file("${path.root}/../ssh-keys.json"))
   hosts           = jsondecode(file("${path.root}/../hosts.json"))
-  nodes           = coalesce(var.nodes, keys(local.hosts.proxmox))
+  nodes           = keys(local.hosts.proxmox)
+  lab_domain      = local.hosts.domain
 }
 
 variable "proxmox_endpoint" {
@@ -16,14 +17,8 @@ variable "proxmox_api_token" {
   sensitive   = true
 }
 
-variable "nodes" {
-  description = "Proxmox cluster node names (defaults to proxmox keys in hosts.json)"
-  type        = list(string)
-  default     = null
-}
-
 variable "pbs_backup_password" {
-  description = "Password for the least-privilege pve-backup@pbs user"
+  description = "Password for the pve-backup@pbs user"
   type        = string
   sensitive   = true
 }
@@ -41,7 +36,7 @@ variable "pbs_encryption_keys" {
 }
 
 variable "state_encryption_passphrase" {
-  description = "Passphrase for OpenTofu AES-GCM state encryption (min 16 chars)"
+  description = "Passphrase for OpenTofu AES-GCM state encryption"
   type        = string
   sensitive   = true
 }

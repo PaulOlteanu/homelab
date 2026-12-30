@@ -1,4 +1,5 @@
 {
+  "domain": "lab.paulolteanu.ca",
   "proxmox": {
     "titan1": {
       "ip": "192.168.0.200"
@@ -24,13 +25,22 @@
       "node": "titan2",
       "vm_id": 210,
       "vlan": 10,
-      "ip": "10.0.10.10"
+      "ip": "10.0.10.10",
+      "gateway": "10.0.10.1"
     },
     "o11y": {
       "node": "titan1",
       "vm_id": 220,
       "vlan": 10,
-      "ip": "10.0.10.20"
+      "ip": "10.0.10.20",
+      "gateway": "10.0.10.1"
+    },
+    "builder": {
+      "node": "titan2",
+      "vm_id": 230,
+      "vlan": 10,
+      "ip": "10.0.10.30",
+      "gateway": "10.0.10.1"
     }
   }
 }

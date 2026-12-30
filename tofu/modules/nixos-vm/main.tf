@@ -152,7 +152,7 @@ resource "terraform_data" "nixos_install" {
       fi
 
       nix run "${path.root}/..#nixos-anywhere" -- \
-        --flake "${var.flake_ref}" \
+        --flake "${path.root}/${var.flake_ref}" \
         ${var.build_on_remote ? "--build-on remote" : ""} \
         --target-host "root@$target_ip"
     EOT
