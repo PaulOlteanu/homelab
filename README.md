@@ -14,13 +14,11 @@ Proxmox VE 9 cluster (`titan1` & `titan2`) managed with OpenTofu (`bpg/proxmox` 
 - `ssh_known_hosts`: Tracked SSH host public keys for all PVE, PBS, and NixOS hosts (used by `deploy-rs`, Ansible, and `just ssh`)
 - `.sops.yaml`: SOPS `age` encryption rules for NixOS secrets
 - `scripts/`: Standalone `shellcheck`/`shfmt`-checked helper scripts (`ssh.sh`, `sops-gen-host-key.sh`, `nixos-install.sh`)
-- `nixos/`: NixOS modules, dashboards, encrypted secrets, and host configs
+- `nixos/`: NixOS modules, services, dashboards, encrypted secrets, and host configs
   - `common.nix`, `disko.nix`: Shared VM baseline (`zramSwap`, SSH, `sops-nix`, Harmonia cache)
-  - `modules/`: Reusable NixOS modules (`monitoring-agent.nix` for `node_exporter` + `systemd-journal-upload`, `proxy.nix` for host-declared Traefik routes & Homepage cards)
-  - `hosts/edge.nix`: Traefik reverse proxy (`*.lab.paulolteanu.ca`) + Cloudflare Mesh WARP Connector (`10.0.10.10`)
-  - `hosts/o11y.nix`: VictoriaMetrics, VictoriaLogs, Grafana (`10.0.10.20` / `https://grafana.lab.paulolteanu.ca`)
-  - `hosts/builder.nix`: `x86_64-linux` Nix remote builder + Harmonia binary cache (`10.0.10.30` / `https://cache.lab.paulolteanu.ca`)
-  - `hosts/apps.nix`: Homelab apps VM — Homepage dashboard (`10.0.10.40` / `https://lab.paulolteanu.ca`)
+  - `modules/`: Reusable cross-host NixOS modules (`monitoring-agent.nix` for `node_exporter` + `systemd-journal-upload`, `proxy.nix` for host-declared Traefik routes & Homepage cards)
+  - `services/`: Self-contained per-service modules (`traefik.nix`, `warp-connector.nix`, `victoriametrics.nix`, `victorialogs.nix`, `grafana.nix`, `homepage.nix`, `harmonia.nix`)
+  - `hosts/`: Thin per-VM manifests (`edge.nix`, `o11y.nix`, `builder.nix`, `apps.nix`) composing `services/`
   - `secrets/edge.yaml`: SOPS-encrypted runtime secrets for `edge`
   - `secrets/builder.yaml`: SOPS-encrypted Harmonia binary cache signing key for `builder`
   - `secrets/host-keys/`: SOPS-encrypted SSH host keys injected during `nixos-anywhere` bootstrap
