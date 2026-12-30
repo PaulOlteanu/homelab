@@ -3,9 +3,9 @@
   pkgs,
   lib,
   self,
+  hosts,
   ...
 }: let
-  hosts = builtins.fromJSON (builtins.readFile ../../hosts.json);
   labDomain = hosts.domain;
 
   # Pinned manually because nixpkgs' cloudflare-warp is way behind
@@ -18,17 +18,33 @@
     };
   };
 
+  warpConnectorSetup = pkgs.writeShellApplication {
+    name = "warp-connector-setup";
+    runtimeInputs = [warpPkg pkgs.coreutils];
+    text = builtins.readFile ../scripts/warp-connector-setup.sh;
+  };
+
   mkProxyRoute = {
     subdomain,
     url,
     insecure ? false,
-  }: {
-    routers.${subdomain} = {
-      rule = "Host(`${subdomain}.${labDomain}`)";
+  }: let
+    isApex = subdomain == "@";
+    name =
+      if isApex
+      then "apex"
+      else subdomain;
+    host =
+      if isApex
+      then labDomain
+      else "${subdomain}.${labDomain}";
+  in {
+    routers.${name} = {
+      rule = "Host(`${host}`)";
       entryPoints = ["websecure"];
-      service = subdomain;
+      service = name;
     };
-    services.${subdomain}.loadBalancer =
+    services.${name}.loadBalancer =
       {
         servers = [{inherit url;}];
       }
@@ -53,28 +69,25 @@
     (lib.removeAttrs self.nixosConfigurations ["edge"])
   );
 
-  externalRoutes = [
-    (mkProxyRoute {
-      subdomain = "titan1";
-      url = "https://${hosts.proxmox.titan1.ip}:8006";
-      insecure = true;
-    })
-    (mkProxyRoute {
-      subdomain = "titan2";
-      url = "https://${hosts.proxmox.titan2.ip}:8006";
-      insecure = true;
-    })
-    (mkProxyRoute {
-      subdomain = "pbs1";
-      url = "https://${hosts.pbs."pbs-1".ip}:8007";
-      insecure = true;
-    })
-    (mkProxyRoute {
-      subdomain = "pbs2";
-      url = "https://${hosts.pbs."pbs-2".ip}:8007";
-      insecure = true;
-    })
-  ];
+  externalRoutes =
+    (lib.mapAttrsToList (
+        name: cfg:
+          mkProxyRoute {
+            subdomain = name;
+            url = "https://${cfg.ip}:8006";
+            insecure = true;
+          }
+      )
+      hosts.proxmox)
+    ++ (lib.mapAttrsToList (
+        name: cfg:
+          mkProxyRoute {
+            subdomain = lib.replaceStrings ["-"] [""] name;
+            url = "https://${cfg.ip}:8007";
+            insecure = true;
+          }
+      )
+      hosts.pbs);
 
   routes = lib.foldl' lib.recursiveUpdate {} (nixosRoutes ++ externalRoutes);
 in {
@@ -84,13 +97,16 @@ in {
   networking = {
     hostName = "edge";
     firewall = {
-      allowedTCPPorts = [80 443];
+      allowedTCPPorts = [
+        80
+        443
+        8082 # Traefik Prometheus metrics
+      ];
+      allowedUDPPorts = [
+        443 # HTTP/3 (QUIC)
+      ];
       checkReversePath = "loose";
       trustedInterfaces = ["CloudflareWARP"];
-      extraInputRules = ''
-        # Allow o11y (VictoriaMetrics) to scrape Traefik Prometheus metrics
-        ip saddr ${hosts.vms.o11y.ip} tcp dport 8082 accept
-      '';
     };
     nftables.tables.mss-clamp = {
       family = "inet";
@@ -151,6 +167,7 @@ in {
         };
         websecure = {
           address = ":443";
+          http3 = {};
           http.tls = {
             certResolver = "letsencrypt";
             domains = [
@@ -210,36 +227,13 @@ in {
     bindsTo = ["cloudflare-warp.service"];
     partOf = ["cloudflare-warp.service"];
     wantedBy = ["multi-user.target" "cloudflare-warp.service"];
+    environment.WARP_TOKEN_FILE = config.sops.secrets.warp_connector_token.path;
     serviceConfig = {
       Type = "oneshot";
       RemainAfterExit = true;
       Restart = "on-failure";
       RestartSec = 5;
+      ExecStart = lib.getExe warpConnectorSetup;
     };
-    script = ''
-      set -euo pipefail
-      WARP="${warpPkg}/bin/warp-cli"
-
-      ready=0
-      for _ in $(seq 1 30); do
-        if "$WARP" --accept-tos status >/dev/null 2>&1; then
-          ready=1
-          break
-        fi
-        sleep 1
-      done
-
-      if [ "$ready" -ne 1 ]; then
-        echo "Timed out waiting for warp-svc to become ready" >&2
-        exit 1
-      fi
-
-      if ! "$WARP" --accept-tos registration show >/dev/null 2>&1; then
-        TOKEN="$(cat ${config.sops.secrets.warp_connector_token.path})"
-        "$WARP" --accept-tos connector new "$TOKEN"
-      fi
-
-      "$WARP" --accept-tos connect
-    '';
   };
 }

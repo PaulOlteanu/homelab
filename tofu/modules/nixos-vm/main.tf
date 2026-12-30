@@ -74,11 +74,11 @@ resource "proxmox_virtual_environment_vm" "this" {
     type  = "host"
   }
 
-  # Keep floating == dedicated (Proxmox UI default) so the virtio-balloon device
-  # reports accurate guest RAM usage without dynamically shrinking memory.
+  # Keep floating == dedicated by default so virtio-balloon reports accurate guest
+  # RAM without shrinking; set min_memory < memory on bursty VMs to allow ballooning.
   memory {
     dedicated = var.memory
-    floating  = var.memory
+    floating  = coalesce(var.min_memory, var.memory)
   }
 
   scsi_hardware = "virtio-scsi-single"
@@ -117,6 +117,11 @@ resource "proxmox_virtual_environment_vm" "this" {
   }
 
   lifecycle {
+    precondition {
+      condition     = fileexists("${path.root}/../nixos/secrets/host-keys/${var.name}.yaml")
+      error_message = "Missing nixos/secrets/host-keys/${var.name}.yaml. Run 'just sops-gen-host-key ${var.name}' before planning/applying."
+    }
+
     ignore_changes = [
       initialization,
       disk[0].import_from,
@@ -128,33 +133,12 @@ resource "terraform_data" "nixos_install" {
   triggers_replace = [proxmox_virtual_environment_vm.this.id]
 
   provisioner "local-exec" {
-    interpreter = ["bash", "-c"]
-    command     = <<-EOT
-      set -euo pipefail
-      target_ip="${coalesce(local.target_ip, "")}"
-      if [ -z "$target_ip" ]; then
-        echo "ERROR: Could not determine target IP for ${var.name}" >&2
-        exit 1
-      fi
-
-      ready=0
-      for i in $(seq 1 30); do
-        if ssh -o BatchMode=yes -o ConnectTimeout=2 -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null "root@$target_ip" true 2>/dev/null; then
-          ready=1
-          break
-        fi
-        sleep 2
-      done
-
-      if [ "$ready" -ne 1 ]; then
-        echo "ERROR: Timed out waiting for SSH on root@$target_ip" >&2
-        exit 1
-      fi
-
-      nix run "${path.root}/..#nixos-anywhere" -- \
-        --flake "${path.root}/${var.flake_ref}" \
-        ${var.build_on_remote ? "--build-on remote" : ""} \
-        --target-host "root@$target_ip"
-    EOT
+    command = "${path.root}/../scripts/nixos-install.sh"
+    environment = {
+      VM_NAME         = var.name
+      TARGET_IP       = coalesce(local.target_ip, "")
+      FLAKE_REF       = "${path.root}/${var.flake_ref}"
+      BUILD_ON_REMOTE = tostring(var.build_on_remote)
+    }
   }
 }

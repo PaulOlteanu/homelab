@@ -1,21 +1,14 @@
 {
   config,
   lib,
+  hosts,
   ...
-}: let
-  hosts = builtins.fromJSON (builtins.readFile ../../hosts.json);
-  labDomain = hosts.domain;
-in {
-  networking.firewall.extraInputRules = lib.mkIf (config.networking.hostName != "o11y") ''
-    # Allow o11y (VictoriaMetrics) to scrape node_exporter
-    ip saddr ${hosts.vms.o11y.ip} tcp dport 9100 accept
-  '';
-
+}: {
   services = {
     prometheus.exporters.node = {
       enable = true;
       port = 9100;
-      openFirewall = false;
+      openFirewall = true;
       enabledCollectors = ["systemd"];
     };
 
@@ -26,7 +19,7 @@ in {
       upload = {
         enable = true;
         settings.Upload = {
-          URL = lib.mkDefault "http://o11y.${labDomain}:9428/insert/journald";
+          URL = lib.mkDefault "http://${hosts.vms.o11y.ip}:9428/insert/journald";
         };
       };
     };

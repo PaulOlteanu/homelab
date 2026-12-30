@@ -18,3 +18,10 @@ output "builder" {
     ip_address = module.builder.ip_address
   }
 }
+
+output "apps" {
+  value = {
+    vm_id      = module.apps.vm_id
+    ip_address = module.apps.ip_address
+  }
+}

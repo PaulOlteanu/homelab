@@ -1,3 +1,14 @@
+# Apex DNS record pointing lab.paulolteanu.ca to Traefik on edge (DNS-only)
+resource "cloudflare_dns_record" "lab_apex" {
+  zone_id = var.cloudflare_zone_id
+  name    = local.lab_domain
+  type    = "A"
+  content = local.hosts.vms["edge"].ip
+  ttl     = 1
+  proxied = false
+  comment = "Apex record for Traefik reverse proxy on edge VM"
+}
+
 # Wildcard DNS record pointing *.lab.paulolteanu.ca to Traefik on edge (DNS-only)
 resource "cloudflare_dns_record" "lab_wildcard" {
   zone_id = var.cloudflare_zone_id

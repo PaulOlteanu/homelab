@@ -46,9 +46,15 @@ variable "cores" {
 }
 
 variable "memory" {
-  description = "Memory in MiB"
+  description = "Maximum/dedicated memory in MiB"
   type        = number
   default     = 2048
+}
+
+variable "min_memory" {
+  description = "Minimum ballooned memory in MiB (defaults to memory, disabling dynamic shrinking)"
+  type        = number
+  default     = null
 }
 
 variable "disk_size" {

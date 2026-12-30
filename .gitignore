@@ -1,3 +1,8 @@
+# Nix
+result
+result-*
+.direnv/
+
 # OpenTofu / Terraform
 **/.terraform/*
 *.tfstate

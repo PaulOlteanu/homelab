@@ -33,18 +33,19 @@ tofu-output *args:
 tofu-validate:
     bws run -- tofu validate
 
-# Format all Nix and OpenTofu files
+# Format all Nix, OpenTofu, and shell files
 fmt:
     alejandra .
     tofu -chdir=tofu fmt -recursive
+    shfmt -w -i 2 -ci scripts/ nixos/scripts/ ansible/inventory.sh
 
 # Deploy NixOS configs (all hosts, or pass e.g. .#o11y)
 nixos-deploy *args:
     nix run .#deploy-rs -- --skip-checks {{args}}
 
-# Evaluate NixOS flake without building
+# Evaluate NixOS flake and lint shell scripts
 nixos-check:
-    nix flake check --no-build
+    nix flake check
 
 # Update NixOS flake inputs
 nixos-update:
@@ -52,36 +53,25 @@ nixos-update:
 
 # Dry-run Ansible playbook (pass extra args e.g. --limit titan1)
 pve-check *args:
-    ansible-playbook -i ansible/inventory.ini ansible/proxmox-hosts.yml --check --diff {{args}}
+    ansible-playbook -i ansible/inventory.sh ansible/proxmox-hosts.yml --check --diff {{args}}
 
 # Apply Ansible playbook (pass extra args e.g. --limit titan1)
 pve-apply *args:
-    ansible-playbook -i ansible/inventory.ini ansible/proxmox-hosts.yml {{args}}
+    ansible-playbook -i ansible/inventory.sh ansible/proxmox-hosts.yml {{args}}
 
 # Edit SOPS-encrypted NixOS secrets for a host
 sops-edit host:
     sops nixos/secrets/{{host}}.yaml
 
+# Pre-generate an SSH host key in SOPS (and update ssh_known_hosts + .sops.yaml) for a new NixOS VM
+sops-gen-host-key host:
+    ./scripts/sops-gen-host-key.sh {{host}}
+
 # Check Cloudflare WARP Connector status on edge
 warp-status:
-    domain=$(jq -er '.domain' hosts.json) && ssh "admin@edge.${domain}" "warp-cli status && warp-cli registration show"
+    ./scripts/ssh.sh edge "warp-cli status && warp-cli registration show"
 
-# SSH into a homelab host (pass extra args e.g. `-J admin@edge.lab.paulolteanu.ca` when remote)
+# SSH into a homelab host (pass extra args e.g. `-J admin@10.0.10.10` when remote)
 [positional-arguments]
 ssh host *args:
-    #!/usr/bin/env bash
-    set -euo pipefail
-    host="$1"
-    shift
-    domain=$(jq -er '.domain' hosts.json)
-    if ip=$(jq -er --arg h "$host" '.proxmox[$h].ip' hosts.json 2>/dev/null); then
-        exec ssh "root@${ip}" "$@"
-    elif ip=$(jq -er --arg h "$host" '.pbs[$h].ip' hosts.json 2>/dev/null); then
-        exec ssh "admin@${ip}" "$@"
-    elif jq -e --arg h "$host" '.vms | has($h)' hosts.json >/dev/null 2>&1; then
-        exec ssh "admin@${host}.${domain}" "$@"
-    else
-        echo "Unknown host: $host" >&2
-        echo "Known hosts: $(jq -r '(.proxmox | keys) + (.pbs | keys) + (.vms | keys) | join(", ")' hosts.json)" >&2
-        exit 1
-    fi
+    ./scripts/ssh.sh "$@"

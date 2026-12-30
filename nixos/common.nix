@@ -3,10 +3,10 @@
   pkgs,
   lib,
   modulesPath,
+  hosts,
+  sshKeys,
   ...
 }: let
-  sshKeys = builtins.fromJSON (builtins.readFile ../ssh-keys.json);
-  hosts = builtins.fromJSON (builtins.readFile ../hosts.json);
   vmCfg = hosts.vms.${config.networking.hostName} or null;
 
   # Harmonia binary cache public key (private key SOPS-encrypted in nixos/secrets/builder.yaml)

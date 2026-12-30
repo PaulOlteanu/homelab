@@ -30,10 +30,13 @@
         replace: '\1 non-free-firmware'
       register: apt_sources
 
-    - name: Remove Proxmox enterprise repo
+    - name: Remove Proxmox and Ceph enterprise repos
       ansible.builtin.file:
-        path: /etc/apt/sources.list.d/pve-enterprise.sources
+        path: "{{ item }}"
         state: absent
+      loop:
+        - /etc/apt/sources.list.d/pve-enterprise.sources
+        - /etc/apt/sources.list.d/ceph.sources
       register: enterprise_repo
 
     - name: Add Proxmox no-subscription repo
@@ -73,7 +76,7 @@
 
   vars:
     ssh_public_keys: "{{ lookup('file', playbook_dir + '/../ssh-keys.json') | from_json }}"
-    lab_domain: "{{ (lookup('file', playbook_dir + '/../hosts.json') | from_json).domain }}"
+    o11y_ip: "{{ (lookup('file', playbook_dir + '/../hosts.json') | from_json).vms.o11y.ip }}"
     pbs_root_password: "{{ lookup('env', 'TF_VAR_pbs_root_password') }}"
     pbs_backup_password: "{{ lookup('env', 'TF_VAR_pbs_backup_password') }}"
 
@@ -94,15 +97,15 @@
         mode: "0600"
         content: "{{ ssh_public_keys | join('\n') }}\n"
 
-    - name: Remove PBS enterprise and legacy list repos
-      ansible.builtin.file:
-        path: "{{ item }}"
-        state: absent
-      loop:
-        - /etc/apt/sources.list.d/pbs-enterprise.sources
-        - /etc/apt/sources.list.d/pbs-enterprise.list
-        - /etc/apt/sources.list.d/pbs-no-subscription.list
-      register: pbs_legacy_repos
+    - name: Download Proxmox Trixie release keyring
+      ansible.builtin.get_url:
+        url: https://enterprise.proxmox.com/debian/proxmox-release-trixie.gpg
+        dest: /etc/apt/trusted.gpg.d/proxmox-release-trixie.gpg
+        checksum: sha256:1bcd2d5bab556076c9ea756a84fe2b7445b13f4ef6e97b2e412b68778377ba6d
+        owner: root
+        group: root
+        mode: "0644"
+      register: pbs_keyring
 
     - name: Add PBS no-subscription repo (deb822)
       ansible.builtin.copy:
@@ -116,10 +119,99 @@
           Signed-By: /etc/apt/trusted.gpg.d/proxmox-release-trixie.gpg
       register: pbs_nosub_repo
 
-    - name: Refresh APT cache after PBS repo changes
+    - name: Install Proxmox Backup Server
+      ansible.builtin.apt:
+        update_cache: "{{ pbs_keyring.changed or pbs_nosub_repo.changed }}"
+        cache_valid_time: 3600
+        name:
+          - proxmox-backup-server
+          - curl
+          - ca-certificates
+          - gnupg
+        state: present
+
+    - name: Remove PBS enterprise and legacy list repos
+      ansible.builtin.file:
+        path: "{{ item }}"
+        state: absent
+      loop:
+        - /etc/apt/sources.list.d/pbs-enterprise.sources
+        - /etc/apt/sources.list.d/pbs-enterprise.list
+        - /etc/apt/sources.list.d/pbs-no-subscription.list
+      register: pbs_legacy_repos
+
+    - name: Refresh APT cache after PBS repo cleanup
       ansible.builtin.apt:
         update_cache: true
-      when: pbs_legacy_repos.changed or pbs_nosub_repo.changed
+      when: pbs_legacy_repos.changed
+
+    - name: Format PBS backups data disk as ext4
+      community.general.filesystem:
+        fstype: ext4
+        dev: /dev/disk/by-id/scsi-0QEMU_QEMU_HARDDISK_drive-scsi1
+        opts: -L pbs-backups
+
+    - name: Read PBS backups data disk UUID
+      ansible.builtin.command:
+        argv:
+          - blkid
+          - -s
+          - UUID
+          - -o
+          - value
+          - /dev/disk/by-id/scsi-0QEMU_QEMU_HARDDISK_drive-scsi1
+      register: pbs_disk_uuid
+      changed_when: false
+      check_mode: false
+
+    - name: Mount PBS backups datastore disk
+      ansible.posix.mount:
+        path: /mnt/datastore/backups
+        src: "{{ ('UUID=' + pbs_disk_uuid.stdout) if (pbs_disk_uuid.stdout | length > 0) else '/dev/disk/by-id/scsi-0QEMU_QEMU_HARDDISK_drive-scsi1' }}"
+        fstype: ext4
+        opts: defaults,noatime
+        dump: "0"
+        passno: "2"
+        state: mounted
+
+    - name: Check PBS datastores
+      ansible.builtin.command:
+        argv:
+          - proxmox-backup-manager
+          - datastore
+          - list
+          - --output-format
+          - json
+      register: pbs_datastores
+      changed_when: false
+      check_mode: false
+
+    - name: Create PBS backups datastore
+      ansible.builtin.command:
+        argv:
+          - proxmox-backup-manager
+          - datastore
+          - create
+          - backups
+          - /mnt/datastore/backups
+          - --gc-schedule
+          - Sun 05:30
+      when: (pbs_datastores.stdout | from_json | selectattr('name', 'equalto', 'backups') | list) | length == 0
+
+    - name: Ensure PBS backups datastore GC schedule
+      ansible.builtin.command:
+        argv:
+          - proxmox-backup-manager
+          - datastore
+          - update
+          - backups
+          - --gc-schedule
+          - Sun 05:30
+      vars:
+        backups_ds: "{{ (pbs_datastores.stdout | from_json | selectattr('name', 'equalto', 'backups') | list | first) | default({}) }}"
+      when:
+        - backups_ds | length > 0
+        - backups_ds['gc-schedule'] | default('') != 'Sun 05:30'
 
     - name: Set PBS root password for web UI login
       ansible.builtin.user:
@@ -129,34 +221,196 @@
       no_log: true
 
     - name: Check existing PBS users
-      ansible.builtin.command: proxmox-backup-manager user list
+      ansible.builtin.command:
+        argv:
+          - proxmox-backup-manager
+          - user
+          - list
       register: pbs_users
       changed_when: false
       check_mode: false
       when: pbs_backup_password | length > 0
 
     - name: Create pve-backup@pbs user
-      ansible.builtin.shell: proxmox-backup-manager user create pve-backup@pbs --password "$PBS_PW"
-      environment:
-        PBS_PW: "{{ pbs_backup_password }}"
+      ansible.builtin.command:
+        argv:
+          - proxmox-backup-manager
+          - user
+          - create
+          - pve-backup@pbs
+          - --password
+          - "{{ pbs_backup_password }}"
       when:
         - pbs_backup_password | length > 0
         - "'pve-backup@pbs' not in pbs_users.stdout"
       no_log: true
 
-    - name: Update pve-backup@pbs password
-      ansible.builtin.shell: proxmox-backup-manager user update pve-backup@pbs --password "$PBS_PW"
-      environment:
-        PBS_PW: "{{ pbs_backup_password }}"
+    - name: Check if pve-backup@pbs password is already current
+      ansible.builtin.uri:
+        url: https://127.0.0.1:8007/api2/json/access/ticket
+        method: POST
+        body_format: form-urlencoded
+        body:
+          username: pve-backup@pbs
+          password: "{{ pbs_backup_password }}"
+        validate_certs: false
+        status_code:
+          - 200
+          - 401
+      register: pbs_pw_check
+      changed_when: false
+      check_mode: false
       when:
         - pbs_backup_password | length > 0
         - "'pve-backup@pbs' in pbs_users.stdout"
       no_log: true
 
-    - name: Ensure pve-backup@pbs has DatastoreBackup ACL
-      ansible.builtin.command: proxmox-backup-manager acl update /datastore/backups DatastoreBackup --auth-id pve-backup@pbs
+    - name: Update pve-backup@pbs password
+      ansible.builtin.command:
+        argv:
+          - proxmox-backup-manager
+          - user
+          - update
+          - pve-backup@pbs
+          - --password
+          - "{{ pbs_backup_password }}"
+      when:
+        - pbs_backup_password | length > 0
+        - "'pve-backup@pbs' in pbs_users.stdout"
+        - pbs_pw_check.status != 200
+      no_log: true
+
+    - name: Check PBS ACLs
+      ansible.builtin.command:
+        argv:
+          - proxmox-backup-manager
+          - acl
+          - list
+          - --output-format
+          - json
+      register: pbs_acls
       changed_when: false
-      when: pbs_backup_password | length > 0
+      check_mode: false
+
+    - name: Ensure pve-backup@pbs has DatastoreBackup ACL
+      ansible.builtin.command:
+        argv:
+          - proxmox-backup-manager
+          - acl
+          - update
+          - /datastore/backups
+          - DatastoreBackup
+          - --auth-id
+          - pve-backup@pbs
+      vars:
+        matching_acls: >-
+          {{
+            pbs_acls.stdout | from_json
+            | selectattr('path', 'equalto', '/datastore/backups')
+            | selectattr('roleid', 'equalto', 'DatastoreBackup')
+            | selectattr('ugid', 'equalto', 'pve-backup@pbs')
+            | list
+          }}
+      when:
+        - pbs_backup_password | length > 0 or matching_acls | length == 0
+        - matching_acls | length == 0
+
+    - name: Check PBS prune jobs
+      ansible.builtin.command:
+        argv:
+          - proxmox-backup-manager
+          - prune-job
+          - list
+          - --output-format
+          - json
+      register: pbs_prune_jobs
+      changed_when: false
+      check_mode: false
+
+    - name: Create PBS prune-backups job
+      ansible.builtin.command:
+        argv:
+          - proxmox-backup-manager
+          - prune-job
+          - create
+          - prune-backups
+          - --store
+          - backups
+          - --schedule
+          - "*-*-* 05:00"
+          - --keep-daily
+          - "7"
+          - --keep-weekly
+          - "4"
+      when: (pbs_prune_jobs.stdout | from_json | selectattr('id', 'equalto', 'prune-backups') | list) | length == 0
+
+    - name: Ensure PBS prune-backups schedule and retention
+      ansible.builtin.command:
+        argv:
+          - proxmox-backup-manager
+          - prune-job
+          - update
+          - prune-backups
+          - --schedule
+          - "*-*-* 05:00"
+          - --keep-daily
+          - "7"
+          - --keep-weekly
+          - "4"
+      vars:
+        prune_job: "{{ (pbs_prune_jobs.stdout | from_json | selectattr('id', 'equalto', 'prune-backups') | list | first) | default({}) }}"
+      when:
+        - prune_job | length > 0
+        - >-
+          prune_job.schedule | default('') != '*-*-* 05:00' or
+          prune_job['keep-daily'] | default(0) != 7 or
+          prune_job['keep-weekly'] | default(0) != 4
+
+    - name: Check PBS verify jobs
+      ansible.builtin.command:
+        argv:
+          - proxmox-backup-manager
+          - verify-job
+          - list
+          - --output-format
+          - json
+      register: pbs_verify_jobs
+      changed_when: false
+      check_mode: false
+
+    - name: Create PBS verify-backups job
+      ansible.builtin.command:
+        argv:
+          - proxmox-backup-manager
+          - verify-job
+          - create
+          - verify-backups
+          - --store
+          - backups
+          - --schedule
+          - Sun 06:00
+          - --ignore-verified
+          - "true"
+      when: (pbs_verify_jobs.stdout | from_json | selectattr('id', 'equalto', 'verify-backups') | list) | length == 0
+
+    - name: Ensure PBS verify-backups schedule
+      ansible.builtin.command:
+        argv:
+          - proxmox-backup-manager
+          - verify-job
+          - update
+          - verify-backups
+          - --schedule
+          - Sun 06:00
+          - --ignore-verified
+          - "true"
+      vars:
+        verify_job: "{{ (pbs_verify_jobs.stdout | from_json | selectattr('id', 'equalto', 'verify-backups') | list | first) | default({}) }}"
+      when:
+        - verify_job | length > 0
+        - >-
+          verify_job.schedule | default('') != 'Sun 06:00' or
+          verify_job['ignore-verified'] | default(false) != true
 
     - name: Configure PBS metric server
       ansible.builtin.copy:
@@ -166,7 +420,7 @@
         mode: "0640"
         content: |
           influxdb-http: victoriametrics
-              url http://o11y.{{ lab_domain }}:8428
+              url http://{{ o11y_ip }}:8428
               organization homelab
               bucket pbs
       notify: Restart proxmox-backup-proxy
@@ -182,7 +436,7 @@
   become: true
 
   vars:
-    lab_domain: "{{ (lookup('file', playbook_dir + '/../hosts.json') | from_json).domain }}"
+    o11y_ip: "{{ (lookup('file', playbook_dir + '/../hosts.json') | from_json).vms.o11y.ip }}"
 
   tasks:
     - name: Harden sshd
@@ -219,7 +473,7 @@
         mode: "0644"
         content: |
           [Upload]
-          URL=http://o11y.{{ lab_domain }}:9428/insert/journald
+          URL=http://{{ o11y_ip }}:9428/insert/journald
       notify: Restart systemd-journal-upload
 
     - name: Ensure systemd-journal-upload drop-in directory exists

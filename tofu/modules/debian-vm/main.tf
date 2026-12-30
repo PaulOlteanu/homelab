@@ -1,12 +1,4 @@
 locals {
-  base_packages = [
-    "qemu-guest-agent",
-  ]
-
-  base_runcmd = [
-    "systemctl enable --now qemu-guest-agent",
-  ]
-
   cloud_init_config = {
     hostname         = var.name
     manage_etc_hosts = true
@@ -23,8 +15,8 @@ locals {
       }
     ]
 
-    packages = distinct(concat(local.base_packages, var.extra_packages))
-    runcmd   = concat(local.base_runcmd, var.extra_runcmd)
+    packages = ["qemu-guest-agent"]
+    runcmd   = ["systemctl enable --now qemu-guest-agent"]
   }
 }
 
@@ -84,6 +76,19 @@ resource "proxmox_virtual_environment_vm" "this" {
     size         = var.disk_size
   }
 
+  dynamic "disk" {
+    for_each = var.extra_disks
+    content {
+      datastore_id = disk.value.datastore_id
+      interface    = disk.value.interface
+      iothread     = disk.value.iothread
+      discard      = disk.value.discard
+      ssd          = disk.value.ssd
+      size         = disk.value.size
+      file_format  = disk.value.file_format
+    }
+  }
+
   network_device {
     bridge  = "vmbr0"
     vlan_id = var.vlan_id
@@ -108,6 +113,7 @@ resource "proxmox_virtual_environment_vm" "this" {
   }
 
   lifecycle {
+    prevent_destroy = var.prevent_destroy
     ignore_changes = [
       initialization[0].user_data_file_id,
       disk[0].import_from,

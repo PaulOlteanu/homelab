@@ -1,19 +1,16 @@
-{
-  config,
-  lib,
-  ...
-}: let
-  hosts = builtins.fromJSON (builtins.readFile ../../hosts.json);
-  cacheClients = lib.mapAttrsToList (_: v: v.ip) (lib.removeAttrs hosts.vms ["builder"]);
-in {
-  homelab.proxy.cache.port = 5000;
+{config, ...}: {
+  homelab.proxy.cache = {
+    port = 5000;
+    homepage = {
+      name = "Nix Binary Cache";
+      description = "Harmonia binary cache & remote builder";
+      icon = "nixos.svg";
+    };
+  };
 
   networking = {
     hostName = "builder";
-    firewall.extraInputRules = ''
-      # Allow homelab VMs (including edge/Traefik) to reach Harmonia binary cache
-      ip saddr { ${lib.concatStringsSep ", " cacheClients} } tcp dport 5000 accept
-    '';
+    firewall.allowedTCPPorts = [5000];
   };
 
   nix.settings = {

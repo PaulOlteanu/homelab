@@ -14,5 +14,6 @@ module "builder" {
   dns_servers = [var.vms["builder"].gateway]
   cores       = 4
   memory      = 8192
+  min_memory  = 2048
   disk_size   = 60
 }

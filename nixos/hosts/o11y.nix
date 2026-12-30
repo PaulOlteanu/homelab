@@ -1,9 +1,9 @@
 {
   pkgs,
   lib,
+  hosts,
   ...
 }: let
-  hosts = builtins.fromJSON (builtins.readFile ../../hosts.json);
   labDomain = hosts.domain;
   remoteNodeTargets =
     lib.mapAttrsToList (name: cfg: {
@@ -70,20 +70,22 @@
     }
   ];
 in {
-  homelab.proxy.grafana.port = 3000;
+  homelab.proxy.grafana = {
+    port = 3000;
+    homepage = {
+      name = "Grafana";
+      description = "Metrics & logs (VictoriaMetrics + VictoriaLogs)";
+      icon = "grafana.svg";
+    };
+  };
 
   networking = {
     hostName = "o11y";
-    firewall = {
-      allowedTCPPorts = [
-        8428 # VictoriaMetrics HTTP API / ingestion
-        9428 # VictoriaLogs HTTP API / ingestion
-      ];
-      extraInputRules = ''
-        # Allow edge (Traefik) to proxy Grafana UI
-        ip saddr ${hosts.vms.edge.ip} tcp dport 3000 accept
-      '';
-    };
+    firewall.allowedTCPPorts = [
+      3000 # Grafana UI
+      8428 # VictoriaMetrics HTTP API / ingestion
+      9428 # VictoriaLogs HTTP API / ingestion
+    ];
   };
 
   services.victoriametrics = {
@@ -149,15 +151,7 @@ in {
     after = ["victorialogs.service"];
     partOf = ["victorialogs.service"];
     wantedBy = ["victorialogs.service"];
-    preStart = ''
-      for _ in $(seq 1 20); do
-        if ${pkgs.curl}/bin/curl -sf http://127.0.0.1:9428/health >/dev/null 2>&1; then
-          exit 0
-        fi
-        sleep 0.25
-      done
-      exit 1
-    '';
+    serviceConfig.ExecStartPre = "${pkgs.curl}/bin/curl -sf --retry 20 --retry-delay 1 --retry-all-errors http://127.0.0.1:9428/health";
   };
 
   services.grafana = {

@@ -16,6 +16,33 @@
           default = false;
           description = "Skip TLS certificate verification on HTTPS backends.";
         };
+        homepage = lib.mkOption {
+          default = null;
+          description = "Optional Homepage dashboard entry for this proxied service.";
+          type = lib.types.nullOr (lib.types.submodule {
+            options = {
+              name = lib.mkOption {
+                type = lib.types.str;
+                description = "Display name on Homepage.";
+              };
+              description = lib.mkOption {
+                type = lib.types.str;
+                default = "";
+                description = "Short service description.";
+              };
+              icon = lib.mkOption {
+                type = lib.types.nullOr lib.types.str;
+                default = null;
+                description = "Homepage icon filename (e.g. grafana.svg).";
+              };
+              category = lib.mkOption {
+                type = lib.types.str;
+                default = "Services";
+                description = "Homepage service group.";
+              };
+            };
+          });
+        };
       };
     });
     default = {};

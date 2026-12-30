@@ -9,17 +9,21 @@ Proxmox VE 9 cluster (`titan1` & `titan2`) managed with OpenTofu (`bpg/proxmox` 
 
 ## Layout
 - `flake.nix`: Root Nix flake (NixOS VM configs, `deploy-rs`, `nixos-anywhere`, `sops-nix`, and pinned `devShell`)
-- `hosts.json`: Single source of truth / IPAM & domain for Proxmox, PBS, and VLAN 10 VMs (shared by OpenTofu, NixOS, and `just`)
+- `hosts.json`: Single source of truth / IPAM & domain for Proxmox, PBS, and VLAN 10 VMs (shared by OpenTofu, NixOS, Ansible, and `just`)
 - `ssh-keys.json`: Single source of truth for SSH public keys (shared by OpenTofu, NixOS, and Ansible)
+- `ssh_known_hosts`: Tracked SSH host public keys for all PVE, PBS, and NixOS hosts (used by `deploy-rs`, Ansible, and `just ssh`)
 - `.sops.yaml`: SOPS `age` encryption rules for NixOS secrets
+- `scripts/`: Standalone `shellcheck`/`shfmt`-checked helper scripts (`ssh.sh`, `sops-gen-host-key.sh`, `nixos-install.sh`)
 - `nixos/`: NixOS modules, dashboards, encrypted secrets, and host configs
   - `common.nix`, `disko.nix`: Shared VM baseline (`zramSwap`, SSH, `sops-nix`, Harmonia cache)
-  - `modules/`: Reusable NixOS modules (`monitoring-agent.nix` for `node_exporter` + `systemd-journal-upload`, `proxy.nix` for host-declared Traefik routes)
+  - `modules/`: Reusable NixOS modules (`monitoring-agent.nix` for `node_exporter` + `systemd-journal-upload`, `proxy.nix` for host-declared Traefik routes & Homepage cards)
   - `hosts/edge.nix`: Traefik reverse proxy (`*.lab.paulolteanu.ca`) + Cloudflare Mesh WARP Connector (`10.0.10.10`)
   - `hosts/o11y.nix`: VictoriaMetrics, VictoriaLogs, Grafana (`10.0.10.20` / `https://grafana.lab.paulolteanu.ca`)
   - `hosts/builder.nix`: `x86_64-linux` Nix remote builder + Harmonia binary cache (`10.0.10.30` / `https://cache.lab.paulolteanu.ca`)
+  - `hosts/apps.nix`: Homelab apps VM — Homepage dashboard (`10.0.10.40` / `https://lab.paulolteanu.ca`)
   - `secrets/edge.yaml`: SOPS-encrypted runtime secrets for `edge`
   - `secrets/builder.yaml`: SOPS-encrypted Harmonia binary cache signing key for `builder`
+  - `secrets/host-keys/`: SOPS-encrypted SSH host keys injected during `nixos-anywhere` bootstrap
   - `dashboards/proxmox-ve.json`: Provisioned Proxmox VE & PBS Grafana dashboard
 - `tofu/`: OpenTofu configuration (remote AES-GCM encrypted state on Cloudflare R2)
   - `providers.tf`, `variables.tf`: Backend, AES-GCM state encryption, providers, and shared locals
@@ -28,7 +32,7 @@ Proxmox VE 9 cluster (`titan1` & `titan2`) managed with OpenTofu (`bpg/proxmox` 
   - `cloudflare.tf`: Cloudflare DNS (`*.lab.paulolteanu.ca` + per-VM `A` records), WARP Connector (`homelab-edge`), `10.0.10.0/24` route, and WARP Split Tunnel
   - `modules/debian-vm/`: Reusable Debian 13 VM module (cloud-init, DHCP/static IP, VLAN-ready)
   - `modules/nixos-vm/`: Hands-off NixOS VM module (`nixos-anywhere` + `disko`)
-  - `vms.tf`, `vms/`: Workload VMs (`o11y.tf`, `edge.tf`, `builder.tf`)
+  - `vms.tf`, `vms/`: Workload VMs (`o11y.tf`, `edge.tf`, `builder.tf`, `apps.tf`)
   - `outputs.tf`: VM IPs, sensitive PBS encryption keys, and WARP Connector token
 - `ansible/`: Proxmox VE & PBS host baseline (`titan1`, `titan2`, `pbs-1`, `pbs-2` — SSH keys & hardening, APT repos, PBS users/metrics, `node_exporter`, and `systemd-journal-upload`)
 
@@ -45,6 +49,48 @@ OpenTofu recipes (and PBS password bootstrap/rotation in Ansible) expect these s
 NixOS runtime secrets live encrypted via `sops-nix`:
 - `nixos/secrets/edge.yaml`: Traefik's scoped Cloudflare DNS-01 token and `edge`'s WARP Connector token
 - `nixos/secrets/builder.yaml`: Harmonia binary cache signing key
+- `nixos/secrets/host-keys/<host>.yaml`: SSH host keys encrypted to `&admin` so `nixos-anywhere` can inject them on first boot
+
+## Adding a New NixOS VM & Managing Secrets
+
+1. **Add the host to `hosts.json`** under `vms` (`node`, `vm_id`, `vlan`, `ip`, `gateway`). `flake.nix`, `deploy-rs`, Cloudflare DNS, `o11y` `node_exporter` scrape targets, and `just ssh` all pick it up automatically.
+2. **Pre-generate its persisted SSH host key**:
+   ```bash
+   just sops-gen-host-key <name>
+   ```
+   This encrypts the VM's SSH host keypair to `nixos/secrets/host-keys/<name>.yaml` (required by `modules/nixos-vm` so host identities survive full rebuilds), records its public key in `ssh_known_hosts`, and registers `&<name>` + its `nixos/secrets/<name>.yaml` rule in `.sops.yaml`.
+3. **Create `nixos/hosts/<name>.nix`** with `networking.hostName = "<name>";`. To expose a web UI through Traefik on `edge` (and optionally add a card to Homepage on `apps`), declare `homelab.proxy`:
+   ```nix
+   homelab.proxy.<subdomain> = {
+     port = 8080;
+     homepage = {
+       name = "My Service";
+       description = "Short description";
+       icon = "my-service.svg"; # optional; category defaults to "Services"
+     };
+   };
+   ```
+4. **(Optional — if the VM needs runtime SOPS secrets)**:
+   - Create/edit the encrypted secrets file and reference it in `nixos/hosts/<name>.nix`:
+     ```bash
+     just sops-edit <name>
+     ```
+     ```nix
+     sops = {
+       defaultSopsFile = ../secrets/<name>.yaml;
+       secrets.my_secret = {};
+     };
+     ```
+   - **Updating secrets later**: run `just sops-edit <host>` to add/rotate values, then `just nixos-deploy .#<host>`. If you ever change recipients in `.sops.yaml`, re-key existing files with `sops updatekeys nixos/secrets/<host>.yaml`.
+5. **Add the OpenTofu VM definition in `tofu/vms/<name>.tf`** calling `../modules/nixos-vm` (set `build_on_remote = false` once `builder` is configured on your workstation), and optionally add outputs in `tofu/vms/outputs.tf` and `tofu/outputs.tf`.
+6. **Provision and roll out**:
+   ```bash
+   jj status          # snapshot new files so Nix flakes can see them
+   just nixos-check   # verify all NixOS configs evaluate cleanly
+   just tofu-init     # register the new module.<name> block
+   just tofu-apply    # create DNS + VM and install NixOS (injecting host-keys/<name>.yaml)
+   just nixos-deploy  # update o11y scrape targets, edge Traefik routes, and apps Homepage cards
+   ```
 
 ## Remote Nix Builder Setup (per workstation)
 `deploy-rs` uses `remoteBuild = false` so tiny VMs like `edge` never compile NixOS closures locally. On each macOS/Linux workstation you deploy from, configure `builder` once as a Nix remote builder:
@@ -72,8 +118,8 @@ Run `just` to list all recipes (or `nix develop` / `just dev` for the pinned too
 just tofu-plan
 just tofu-apply
 just tofu-output
-just nixos-deploy              # or: just nixos-deploy .#edge / .#o11y / .#builder
+just nixos-deploy              # or: just nixos-deploy .#edge / .#o11y / .#builder / .#apps
 just pve-check                 # supports extra args e.g. --limit titan1
 just pve-apply                 # or: bws run -- just pve-apply (to bootstrap/rotate PBS passwords)
-just ssh o11y                  # also works for edge, builder, titan1, titan2, pbs-1, pbs-2
+just ssh o11y                  # also works for edge, builder, apps, titan1, titan2, pbs-1, pbs-2
 ```

@@ -42,6 +42,26 @@ variable "disk_size" {
   default     = 20
 }
 
+variable "extra_disks" {
+  description = "Additional data disks attached to the VM"
+  type = list(object({
+    datastore_id = optional(string, "local-lvm")
+    interface    = string
+    size         = number
+    file_format  = optional(string, "raw")
+    iothread     = optional(bool, true)
+    discard      = optional(string, "on")
+    ssd          = optional(bool, true)
+  }))
+  default = []
+}
+
+variable "prevent_destroy" {
+  description = "Prevent accidental destruction of stateful VMs"
+  type        = bool
+  default     = false
+}
+
 variable "gateway" {
   type    = string
   default = "192.168.0.1"
@@ -60,14 +80,4 @@ variable "vlan_id" {
 variable "on_boot" {
   type    = bool
   default = true
-}
-
-variable "extra_packages" {
-  type    = list(string)
-  default = []
-}
-
-variable "extra_runcmd" {
-  type    = list(string)
-  default = []
 }

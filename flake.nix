@@ -33,8 +33,9 @@
       "aarch64-linux"
     ];
     forAllSystems = nixpkgs.lib.genAttrs supportedSystems;
-    inventory = builtins.fromJSON (builtins.readFile ./hosts.json);
-    hosts = builtins.attrNames inventory.vms;
+    hosts = builtins.fromJSON (builtins.readFile ./hosts.json);
+    sshKeys = builtins.fromJSON (builtins.readFile ./ssh-keys.json);
+    vmNames = builtins.attrNames hosts.vms;
 
     targetPkgs = import nixpkgs {
       system = targetSystem;
@@ -56,7 +57,7 @@
     mkHost = name:
       nixpkgs.lib.nixosSystem {
         system = targetSystem;
-        specialArgs = {inherit self;};
+        specialArgs = {inherit self hosts sshKeys;};
         modules = [
           disko.nixosModules.disko
           sops-nix.nixosModules.sops
@@ -67,7 +68,13 @@
       };
 
     mkDeploy = name: {
-      hostname = inventory.vms.${name}.ip;
+      hostname = hosts.vms.${name}.ip;
+      sshOpts = [
+        "-o"
+        "UserKnownHostsFile=${./ssh_known_hosts}"
+        "-o"
+        "UpdateHostKeys=no"
+      ];
       remoteBuild = false;
       magicRollback = true;
       profiles.system = {
@@ -77,10 +84,45 @@
       };
     };
   in {
-    nixosConfigurations = nixpkgs.lib.genAttrs hosts mkHost;
-    deploy.nodes = nixpkgs.lib.genAttrs hosts mkDeploy;
+    nixosConfigurations = nixpkgs.lib.genAttrs vmNames mkHost;
+    deploy.nodes = nixpkgs.lib.genAttrs vmNames mkDeploy;
 
-    checks.${targetSystem} = deploy-rs.lib.${targetSystem}.deployChecks self.deploy;
+    checks = forAllSystems (
+      system: let
+        pkgs = import nixpkgs {inherit system;};
+        evalCheck =
+          pkgs.runCommand "nixos-eval-check" {
+            hosts = builtins.concatStringsSep "\n" (
+              map (
+                name:
+                  builtins.unsafeDiscardStringContext
+                  self.deploy.nodes.${name}.profiles.system.path.drvPath
+              )
+              vmNames
+            );
+          } ''
+            echo "$hosts" > $out
+          '';
+
+        shellcheck =
+          pkgs.runCommand "shellcheck" {
+            nativeBuildInputs = [pkgs.shellcheck];
+          } ''
+            shellcheck \
+              ${./ansible/inventory.sh} \
+              ${./scripts}/* \
+              ${./nixos/scripts}/*
+            touch $out
+          '';
+      in
+        {
+          nixos-eval = evalCheck;
+          inherit shellcheck;
+        }
+        // nixpkgs.lib.optionalAttrs (system == targetSystem) (
+          deploy-rs.lib.${targetSystem}.deployChecks self.deploy
+        )
+    );
 
     apps = forAllSystems (system: let
       pkgs = import nixpkgs {inherit system;};
@@ -104,8 +146,11 @@
           ansible
           just
           jq
+          yq-go
           jujutsu
           alejandra
+          shellcheck
+          shfmt
           sops
           age
           ssh-to-age

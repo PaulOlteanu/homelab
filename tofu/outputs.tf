@@ -25,6 +25,11 @@ output "builder" {
   value       = module.vms.builder
 }
 
+output "apps" {
+  description = "Homelab apps VM (Homepage dashboard)"
+  value       = module.vms.apps
+}
+
 output "pbs_encryption_keys" {
   description = "Generated PBS client-side encryption keys (store in Bitwarden / bws)"
   sensitive   = true

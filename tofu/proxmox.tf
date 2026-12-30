@@ -18,7 +18,7 @@ resource "proxmox_download_file" "debian_13_cloud" {
 
 resource "proxmox_metrics_server" "victoriametrics" {
   name                = "victoriametrics"
-  server              = "o11y.${local.lab_domain}"
+  server              = local.hosts.vms["o11y"].ip
   port                = 8428
   type                = "influxdb"
   influx_db_proto     = "http"
