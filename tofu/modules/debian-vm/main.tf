@@ -1,12 +1,10 @@
 locals {
   base_packages = [
     "qemu-guest-agent",
-    "avahi-daemon",
-    "libnss-mdns",
   ]
 
   base_runcmd = [
-    "systemctl enable --now qemu-guest-agent avahi-daemon",
+    "systemctl enable --now qemu-guest-agent",
   ]
 
   cloud_init_config = {

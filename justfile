@@ -67,5 +67,5 @@ ssh host:
         titan2) exec ssh root@192.168.0.201 ;;
         pbs-1)  exec ssh admin@192.168.0.211 ;;
         pbs-2)  exec ssh admin@192.168.0.212 ;;
-        *)      exec ssh "admin@{{host}}.local" ;;
+        *)      exec ssh "admin@{{host}}.lab.paulolteanu.ca" ;;
     esac

@@ -29,15 +29,13 @@ resource "proxmox_virtual_environment_file" "pbs_cloud_init" {
 
       packages = [
         "qemu-guest-agent",
-        "avahi-daemon",
-        "libnss-mdns",
         "curl",
         "ca-certificates",
         "gnupg",
       ]
 
       runcmd = [
-        "systemctl enable --now qemu-guest-agent avahi-daemon",
+        "systemctl enable --now qemu-guest-agent",
         "curl -fsSL https://enterprise.proxmox.com/debian/proxmox-release-trixie.gpg -o /etc/apt/trusted.gpg.d/proxmox-release-trixie.gpg",
         <<-EOT
           cat <<'EOF' > /etc/apt/sources.list.d/pbs-no-subscription.sources

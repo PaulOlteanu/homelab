@@ -6,6 +6,10 @@ terraform {
       source  = "bpg/proxmox"
       version = ">= 0.70.0"
     }
+    cloudflare = {
+      source  = "cloudflare/cloudflare"
+      version = "~> 5.0"
+    }
   }
 
   backend "s3" {

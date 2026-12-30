@@ -11,6 +11,10 @@
       url = "github:serokell/deploy-rs";
       inputs.nixpkgs.follows = "nixpkgs";
     };
+    sops-nix = {
+      url = "github:Mic92/sops-nix";
+      inputs.nixpkgs.follows = "nixpkgs";
+    };
   };
 
   outputs = {
@@ -18,6 +22,7 @@
     nixpkgs,
     disko,
     deploy-rs,
+    sops-nix,
     ...
   }: let
     targetSystem = "x86_64-linux";
@@ -28,7 +33,8 @@
       "aarch64-linux"
     ];
     forAllSystems = nixpkgs.lib.genAttrs supportedSystems;
-    hosts = ["o11y"];
+    inventory = builtins.fromJSON (builtins.readFile ./hosts.json);
+    hosts = ["o11y" "edge"];
 
     targetPkgs = import nixpkgs {
       system = targetSystem;
@@ -52,6 +58,7 @@
         system = targetSystem;
         modules = [
           disko.nixosModules.disko
+          sops-nix.nixosModules.sops
           ./nixos/disko.nix
           ./nixos/common.nix
           ./nixos/hosts/${name}.nix
@@ -59,7 +66,7 @@
       };
 
     mkDeploy = name: {
-      hostname = "${name}.local";
+      hostname = inventory.vms.${name}.ip;
       remoteBuild = true;
       magicRollback = true;
       profiles.system = {
@@ -98,6 +105,9 @@
           jq
           jujutsu
           alejandra
+          sops
+          age
+          ssh-to-age
           pkgs.deploy-rs
           nixos-anywhere
         ];

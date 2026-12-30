@@ -59,8 +59,6 @@
           - ncdu
           - intel-microcode
           - smartmontools
-          - avahi-daemon
-          - libnss-mdns
         state: present
 
     - name: Harden sshd
@@ -74,14 +72,11 @@
         validate: "sshd -t -f %s"
       notify: Reload ssh
 
-    - name: Enable smartmontools and avahi-daemon
+    - name: Enable smartmontools
       ansible.builtin.systemd:
-        name: "{{ item }}"
+        name: smartmontools
         enabled: true
         state: started
-      loop:
-        - smartmontools
-        - avahi-daemon
 
   handlers:
     - name: Reload ssh
@@ -137,20 +132,10 @@
           Signed-By: /etc/apt/trusted.gpg.d/proxmox-release-trixie.gpg
       register: pbs_nosub_repo
 
-    - name: Install mDNS packages
+    - name: Refresh APT cache after PBS repo changes
       ansible.builtin.apt:
-        update_cache: "{{ pbs_legacy_repos.changed or pbs_nosub_repo.changed }}"
-        cache_valid_time: 3600
-        name:
-          - avahi-daemon
-          - libnss-mdns
-        state: present
-
-    - name: Enable avahi-daemon
-      ansible.builtin.systemd:
-        name: avahi-daemon
-        enabled: true
-        state: started
+        update_cache: true
+      when: pbs_legacy_repos.changed or pbs_nosub_repo.changed
 
     - name: Set PBS root password for web UI login
       ansible.builtin.user:
@@ -188,7 +173,7 @@
         mode: "0640"
         content: |
           influxdb-http: victoriametrics
-              url http://o11y.local:8428
+              url http://o11y.lab.paulolteanu.ca:8428
               organization homelab
               bucket pbs
       notify: Restart proxmox-backup-proxy
@@ -204,6 +189,14 @@
   become: true
 
   tasks:
+    - name: Remove unused mDNS / Avahi packages
+      ansible.builtin.apt:
+        name:
+          - avahi-daemon
+          - libnss-mdns
+        state: absent
+        purge: true
+
     - name: Install prometheus-node-exporter and systemd-journal-remote
       ansible.builtin.apt:
         update_cache: true
@@ -219,7 +212,7 @@
         mode: "0644"
         content: |
           [Upload]
-          URL=http://o11y.local:9428/insert/journald
+          URL=http://o11y.lab.paulolteanu.ca:9428/insert/journald
       notify: Restart systemd-journal-upload
 
     - name: Ensure systemd-journal-upload drop-in directory exists

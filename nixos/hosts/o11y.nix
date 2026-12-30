@@ -4,6 +4,7 @@
   ...
 }: let
   hosts = builtins.fromJSON (builtins.readFile ../../hosts.json);
+  o11yCfg = hosts.vms.o11y;
   remoteNodeTargets =
     lib.mapAttrsToList (name: cfg: {
       targets = ["${cfg.ip}:9100"];
@@ -11,7 +12,7 @@
         instance = name;
       };
     })
-    (hosts.proxmox // hosts.pbs);
+    (hosts.proxmox // hosts.pbs // (lib.removeAttrs (hosts.vms or {}) ["o11y"]));
 
   fetchDashboard = {
     id,
@@ -63,11 +64,24 @@
 in {
   networking = {
     hostName = "o11y";
+    useDHCP = false;
+    useNetworkd = true;
     firewall.allowedTCPPorts = [
       3000 # Grafana UI
       8428 # VictoriaMetrics HTTP API / ingestion
       9428 # VictoriaLogs HTTP API / ingestion
     ];
+  };
+
+  systemd.network = {
+    enable = true;
+    networks."10-lan" = {
+      matchConfig.Type = "ether";
+      address = ["${o11yCfg.ip}/24"];
+      gateway = ["10.0.10.1"];
+      dns = ["10.0.10.1"];
+      networkConfig.IPv6AcceptRA = true;
+    };
   };
 
   services.victoriametrics = {
@@ -136,6 +150,8 @@ in {
   services.grafana = {
     enable = true;
     declarativePlugins = with pkgs.grafanaPlugins; [
+      # Grafana 12+ split Prometheus out of core into an external plugin — do not remove
+      prometheus
       victoriametrics-metrics-datasource
       victoriametrics-logs-datasource
     ];
@@ -144,7 +160,8 @@ in {
       server = {
         http_addr = "0.0.0.0";
         http_port = 3000;
-        domain = "o11y.local";
+        domain = "grafana.lab.paulolteanu.ca";
+        root_url = "https://grafana.lab.paulolteanu.ca";
       };
       security = {
         secret_key = "$__file{/var/lib/grafana/secret_key}";

@@ -15,7 +15,22 @@ output "o11y" {
   value = {
     vm_id       = module.o11y.vm_id
     ip_address  = module.o11y.ip_address
-    grafana_url = "http://${module.o11y.name}.local:3000"
+    grafana_url = "https://grafana.${local.lab_domain}"
+  }
+}
+
+output "edge" {
+  description = "Edge VM (Traefik + Cloudflare Mesh)"
+  value = {
+    vm_id      = module.edge.vm_id
+    ip_address = module.edge.ip_address
+    urls = {
+      grafana = "https://grafana.lab.paulolteanu.ca"
+      titan1  = "https://titan1.lab.paulolteanu.ca"
+      titan2  = "https://titan2.lab.paulolteanu.ca"
+      pbs1    = "https://pbs1.lab.paulolteanu.ca"
+      pbs2    = "https://pbs2.lab.paulolteanu.ca"
+    }
   }
 }
 
@@ -25,4 +40,10 @@ output "pbs_encryption_keys" {
   value = {
     for k, s in proxmox_storage_pbs.this : k => s.generated_encryption_key
   }
+}
+
+output "warp_connector_token" {
+  description = "Cloudflare Mesh (WARP Connector) token for edge VM (encrypt with sops)"
+  sensitive   = true
+  value       = data.cloudflare_zero_trust_tunnel_warp_connector_token.edge.token
 }

@@ -1,31 +1,46 @@
 # Homelab
 
-Proxmox VE 9 cluster (`titan1` & `titan2`) managed with OpenTofu (`bpg/proxmox`), NixOS (`disko` + `deploy-rs`), Ansible, and Bitwarden Secrets Manager (`bws`).
+Proxmox VE 9 cluster (`titan1` & `titan2`) managed with OpenTofu (`bpg/proxmox` + `cloudflare`), NixOS (`disko` + `deploy-rs` + `sops-nix`), Ansible, and Bitwarden Secrets Manager (`bws`).
+
+## Network & Access
+- **LAN (`192.168.0.0/24`)**: Personal devices + Proxmox VE (`titan1`, `titan2`) and PBS (`pbs-1`, `pbs-2`)
+- **Homelab VLAN 10 (`10.0.10.0/24` + IPv6 `/64`)**: Isolated VM subnet on MikroTik RB5009 (`ether5`/`ether6` tagged to Proxmox VLAN-aware `vmbr0`)
+- **Internal DNS & HTTPS (`*.lab.paulolteanu.ca`)**: Private `10.0.10.x` DNS-only records managed on Cloudflare DNS, wildcard Let's Encrypt TLS via Traefik DNS-01 on `edge` (`10.0.10.10`), and private L3 remote access via Cloudflare Mesh (WARP Connector)
 
 ## Layout
-- `flake.nix`: Root Nix flake (NixOS VM configs, `deploy-rs`, `nixos-anywhere`, and pinned `devShell`)
-- `hosts.json`: Single source of truth for Proxmox & PBS host IPs and VM IDs (shared by OpenTofu and NixOS)
+- `flake.nix`: Root Nix flake (NixOS VM configs, `deploy-rs`, `nixos-anywhere`, `sops-nix`, and pinned `devShell`)
+- `hosts.json`: Single source of truth / IPAM for Proxmox, PBS, and VLAN 10 VMs (shared by OpenTofu and NixOS)
 - `ssh-keys.json`: Single source of truth for SSH public keys (shared by OpenTofu, NixOS, and Ansible)
-- `nixos/`: NixOS modules, dashboards, and host configs (`common.nix`, `disko.nix`, `hosts/o11y.nix`, `dashboards/proxmox-ve.json`)
+- `.sops.yaml`: SOPS `age` encryption rules for NixOS secrets
+- `nixos/`: NixOS modules, dashboards, encrypted secrets, and host configs
+  - `common.nix`, `disko.nix`: Shared VM baseline (`zramSwap`, SSH, `node_exporter`, `systemd-journal-upload`, `sops-nix`)
+  - `hosts/edge.nix`: Traefik reverse proxy (`*.lab.paulolteanu.ca`) + Cloudflare Mesh WARP Connector (`10.0.10.10`)
+  - `hosts/o11y.nix`: VictoriaMetrics, VictoriaLogs, Grafana (`10.0.10.20` / `https://grafana.lab.paulolteanu.ca`)
+  - `secrets/edge.yaml`: SOPS-encrypted runtime secrets for `edge`
+  - `dashboards/proxmox-ve.json`: Provisioned Proxmox VE & PBS Grafana dashboard
 - `tofu/`: OpenTofu configuration (remote AES-GCM encrypted state on Cloudflare R2)
   - `images.tf`: Pinned + SHA512-verified Debian 13 `genericcloud` image on both Proxmox nodes
   - `pbs.tf`: Cross-node Proxmox Backup Server 4 VMs (`pbs-1` on `titan1`, `pbs-2` on `titan2`)
   - `backups.tf`: Client-side encrypted PBS storage and nightly cross-node backup jobs
-  - `metrics.tf`: Proxmox VE InfluxDB metric server pointing at `o11y.local` (VictoriaMetrics)
-  - `modules/debian-vm/`: Reusable Debian 13 VM module (cloud-init, DHCP/static IP, `.local` mDNS, VLAN-ready)
+  - `metrics.tf`: Proxmox VE InfluxDB metric server pointing at `o11y.lab.paulolteanu.ca` (VictoriaMetrics)
+  - `cloudflare.tf`: Cloudflare DNS (`*.lab.paulolteanu.ca` + per-VM `A` records), WARP Connector (`homelab-edge`), `10.0.10.0/24` route, and WARP Split Tunnel
+  - `modules/debian-vm/`: Reusable Debian 13 VM module (cloud-init, DHCP/static IP, VLAN-ready)
   - `modules/nixos-vm/`: Hands-off NixOS VM module (`nixos-anywhere` + `disko`)
-  - `vms.tf`: Workload VMs (`o11y`)
-  - `outputs.tf`: VM IPs, service URLs, and sensitive PBS encryption keys
+  - `vms.tf`: Workload VMs (`edge`, `o11y`)
+  - `outputs.tf`: VM IPs, HTTPS URLs, sensitive PBS encryption keys, and WARP Connector token
 - `ansible/`: Proxmox VE & PBS host baseline (`titan1`, `titan2`, `pbs-1`, `pbs-2` — SSH keys, APT repos, PBS users/metrics, `node_exporter`, and `systemd-journal-upload`)
 
-## Secrets (`bws`)
-OpenTofu recipes (and PBS password bootstrap/rotation in Ansible) expect the following secrets in Bitwarden Secrets Manager (`BWS_ACCESS_TOKEN` set in your shell):
+## Secrets (`bws` & `sops`)
+OpenTofu recipes (and PBS password bootstrap/rotation in Ansible) expect these secrets in Bitwarden Secrets Manager (`BWS_ACCESS_TOKEN` set in your shell):
 - `AWS_ACCESS_KEY_ID` & `AWS_SECRET_ACCESS_KEY`: Cloudflare R2 credentials for remote state
 - `TF_VAR_state_encryption_passphrase`: Passphrase for OpenTofu AES-GCM state encryption (min 16 chars)
 - `TF_VAR_proxmox_api_token`: Proxmox API token (`user@realm!tokenid=secret`)
+- `TF_VAR_cloudflare_api_token`: Scoped Cloudflare API token (DNS for `paulolteanu.ca` + Cloudflare One / Zero Trust)
 - `TF_VAR_pbs_root_password`: Password for `root@pam` on PBS web UI (used by Ansible when run via `bws run --`)
 - `TF_VAR_pbs_backup_password`: Password for `pve-backup@pbs` (used by OpenTofu PBS storage and Ansible)
 - `TF_VAR_pbs_encryption_keys` *(optional)*: JSON map of client-side PBS encryption keys (`{"pbs-1": "...", "pbs-2": "..."}`)
+
+NixOS runtime secrets (Traefik's scoped Cloudflare DNS-01 token and `edge`'s WARP Connector token) live encrypted in `nixos/secrets/edge.yaml` via `sops-nix`.
 
 ## Common Commands
 Run `just` to list all recipes (or `nix develop` / `just dev` for the pinned toolchain):
@@ -33,8 +48,8 @@ Run `just` to list all recipes (or `nix develop` / `just dev` for the pinned too
 just tofu-plan
 just tofu-apply
 just tofu-output
-just nixos-deploy              # or: just nixos-deploy .#o11y
+just nixos-deploy              # or: just nixos-deploy .#edge / .#o11y
 just pve-check
 just pve-apply                 # or: bws run -- just pve-apply (to bootstrap/rotate PBS passwords)
-just ssh o11y                  # also works for titan1, titan2, pbs-1, pbs-2
+just ssh o11y                  # also works for edge, titan1, titan2, pbs-1, pbs-2
 ```

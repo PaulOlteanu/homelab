@@ -1,6 +1,6 @@
 resource "proxmox_metrics_server" "victoriametrics" {
   name                = "victoriametrics"
-  server              = "o11y.local"
+  server              = "o11y.${local.lab_domain}"
   port                = 8428
   type                = "influxdb"
   influx_db_proto     = "http"

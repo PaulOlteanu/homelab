@@ -1,4 +1,5 @@
 {
+  config,
   pkgs,
   lib,
   modulesPath,
@@ -33,15 +34,6 @@ in {
     qemuGuest.enable = true;
     fstrim.enable = true;
 
-    avahi = {
-      enable = true;
-      nssmdns4 = true;
-      settings.publish = {
-        disable-publishing = false;
-        publish-addresses = true;
-      };
-    };
-
     openssh = {
       enable = true;
       settings = {
@@ -61,12 +53,12 @@ in {
     journald.upload = {
       enable = true;
       settings.Upload = {
-        URL = lib.mkDefault "http://o11y.local:9428/insert/journald";
+        URL = lib.mkDefault "http://o11y.lab.paulolteanu.ca:9428/insert/journald";
       };
     };
   };
 
-  systemd.services.systemd-journal-upload = {
+  systemd.services.systemd-journal-upload = lib.mkIf config.services.journald.upload.enable {
     unitConfig.StartLimitIntervalSec = 0;
     serviceConfig.Restart = lib.mkForce "always";
   };
@@ -78,6 +70,8 @@ in {
     openssh.authorizedKeys.keys = sshKeys;
   };
   security.sudo.wheelNeedsPassword = false;
+
+  sops.age.sshKeyPaths = ["/etc/ssh/ssh_host_ed25519_key"];
 
   environment.systemPackages = with pkgs; [
     vim
