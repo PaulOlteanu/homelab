@@ -41,26 +41,6 @@ module "pbs" {
   ]
 }
 
-moved {
-  from = proxmox_virtual_environment_file.pbs_cloud_init["pbs-1"]
-  to   = module.pbs["pbs-1"].proxmox_virtual_environment_file.cloud_init
-}
-
-moved {
-  from = proxmox_virtual_environment_file.pbs_cloud_init["pbs-2"]
-  to   = module.pbs["pbs-2"].proxmox_virtual_environment_file.cloud_init
-}
-
-moved {
-  from = proxmox_virtual_environment_vm.pbs["pbs-1"]
-  to   = module.pbs["pbs-1"].proxmox_virtual_environment_vm.this
-}
-
-moved {
-  from = proxmox_virtual_environment_vm.pbs["pbs-2"]
-  to   = module.pbs["pbs-2"].proxmox_virtual_environment_vm.this
-}
-
 resource "proxmox_storage_pbs" "this" {
   for_each = local.pbs_cross_node
 

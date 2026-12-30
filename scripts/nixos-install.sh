@@ -4,7 +4,7 @@ set -euo pipefail
 : "${VM_NAME:?VM_NAME is required}"
 : "${TARGET_IP:?Could not determine target IP}"
 : "${FLAKE_REF:?FLAKE_REF is required}"
-: "${BUILD_ON_REMOTE:=true}"
+: "${BUILD_ON_REMOTE:=false}"
 
 repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 host_key_file="${repo_root}/nixos/secrets/host-keys/${VM_NAME}.yaml"
@@ -18,11 +18,7 @@ tmpdir="$(mktemp -d)"
 trap 'rm -rf "$tmpdir"' EXIT
 install -d -m 0755 "$tmpdir/etc/ssh"
 
-if command -v sops >/dev/null 2>&1; then
-  host_keys_json="$(sops -d --output-type json "$host_key_file")"
-else
-  host_keys_json="$(nix develop "$repo_root" -c sops -d --output-type json "$host_key_file")"
-fi
+host_keys_json="$(sops -d --output-type json "$host_key_file")"
 
 umask 077
 printf '%s' "$host_keys_json" | jq -je '(.ssh_host_ed25519_key | sub("\n+$"; "")) + "\n"' >"$tmpdir/etc/ssh/ssh_host_ed25519_key"

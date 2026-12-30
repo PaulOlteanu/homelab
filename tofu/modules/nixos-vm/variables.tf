@@ -63,6 +63,26 @@ variable "disk_size" {
   default     = 20
 }
 
+variable "extra_disks" {
+  description = "Additional data disks attached to the VM"
+  type = list(object({
+    datastore_id = optional(string, "local-lvm")
+    interface    = string
+    size         = number
+    file_format  = optional(string, "raw")
+    iothread     = optional(bool, true)
+    discard      = optional(string, "on")
+    ssd          = optional(bool, true)
+  }))
+  default = []
+}
+
+variable "prevent_destroy" {
+  description = "Prevent accidental destruction of stateful VMs"
+  type        = bool
+  default     = false
+}
+
 variable "vlan_id" {
   type    = number
   default = null
@@ -74,7 +94,7 @@ variable "on_boot" {
 }
 
 variable "build_on_remote" {
-  description = "Build the NixOS closure on the target x86_64 VM (needed when running from macOS/ARM)"
+  description = "Build the NixOS closure on the target VM itself (only needed to bootstrap builder)"
   type        = bool
-  default     = true
+  default     = false
 }

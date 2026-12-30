@@ -82,7 +82,7 @@ NixOS runtime secrets live encrypted via `sops-nix`:
      };
      ```
    - **Updating secrets later**: run `just sops-edit <host>` to add/rotate values, then `just nixos-deploy .#<host>`. If you ever change recipients in `.sops.yaml`, re-key existing files with `sops updatekeys nixos/secrets/<host>.yaml`.
-5. **Add the OpenTofu VM definition in `tofu/vms/<name>.tf`** calling `../modules/nixos-vm` (set `build_on_remote = false` once `builder` is configured on your workstation), and optionally add outputs in `tofu/vms/outputs.tf` and `tofu/outputs.tf`.
+5. **Add the OpenTofu VM definition in `tofu/vms/<name>.tf`** calling `../modules/nixos-vm`, and optionally add outputs in `tofu/vms/outputs.tf` and `tofu/outputs.tf`.
 6. **Provision and roll out**:
    ```bash
    jj status          # snapshot new files so Nix flakes can see them

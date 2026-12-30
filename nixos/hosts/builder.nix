@@ -1,10 +1,35 @@
-{config, ...}: {
+{
+  config,
+  hosts,
+  ...
+}: {
   homelab.proxy.cache = {
     port = 5000;
     homepage = {
       name = "Nix Binary Cache";
       description = "Harmonia binary cache & remote builder";
       icon = "nixos.svg";
+      widget = {
+        type = "prometheusmetric";
+        url = "http://${hosts.vms.o11y.ip}:8428";
+        metrics = [
+          {
+            label = "CPU";
+            query = ''100 - (avg(rate(node_cpu_seconds_total{instance="builder",mode="idle"}[5m])) * 100)'';
+            format.type = "percent";
+          }
+          {
+            label = "MEM";
+            query = ''(1 - (node_memory_MemAvailable_bytes{instance="builder"} / node_memory_MemTotal_bytes{instance="builder"})) * 100'';
+            format.type = "percent";
+          }
+          {
+            label = "Store Free";
+            query = ''node_filesystem_avail_bytes{instance="builder",mountpoint="/"}'';
+            format.type = "bbytes";
+          }
+        ];
+      };
     };
   };
 

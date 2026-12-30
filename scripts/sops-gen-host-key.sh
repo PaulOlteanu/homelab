@@ -10,16 +10,6 @@ host="$1"
 repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$repo_root"
 
-run_in_devshell_if_missing() {
-  local bin="$1"
-  shift
-  if command -v "$bin" >/dev/null 2>&1; then
-    "$bin" "$@"
-  else
-    nix develop -c "$bin" "$@"
-  fi
-}
-
 if ! ip=$(jq -er --arg h "$host" '.vms[$h].ip' hosts.json 2>/dev/null); then
   echo "Add '$host' to hosts.json under .vms first" >&2
   exit 1
@@ -43,7 +33,7 @@ jq -n \
   --rawfile p "$tmpdir/ssh_host_ed25519_key.pub" \
   '{ssh_host_ed25519_key: $k, ssh_host_ed25519_key_pub: $p}' >"$tmpdir/in.json"
 
-run_in_devshell_if_missing sops \
+sops \
   --input-type json \
   --output-type yaml \
   --filename-override "$out" \
@@ -60,11 +50,11 @@ fi
 echo "${ip},${host}.${domain} ${pub_entry}" >>"$tmpdir/known_hosts"
 install -m 0644 "$tmpdir/known_hosts" ssh_known_hosts
 
-age_key=$(run_in_devshell_if_missing ssh-to-age -i "$tmpdir/ssh_host_ed25519_key.pub")
+age_key=$(ssh-to-age -i "$tmpdir/ssh_host_ed25519_key.pub")
 rule_regex="nixos/secrets/${host}\\.yaml$"
 
 HOST="$host" AGE_KEY="$age_key" RULE_REGEX="$rule_regex" \
-  run_in_devshell_if_missing yq -i '
+  yq -i '
     with(select(.keys | map(anchor) | contains([strenv(HOST)]) | not);
       .keys += [(strenv(AGE_KEY) | . anchor = strenv(HOST))]
     ) |

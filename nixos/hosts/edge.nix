@@ -94,6 +94,19 @@ in {
   nixpkgs.config.allowUnfreePredicate = pkg:
     builtins.elem (lib.getName pkg) ["cloudflare-warp" "cloudflare-warp-headless"];
 
+  homelab.proxy.traefik = {
+    port = 8082;
+    homepage = {
+      name = "Traefik";
+      description = "Edge reverse proxy & TLS termination";
+      icon = "traefik.svg";
+      widget = {
+        type = "traefik";
+        url = "http://${hosts.vms.edge.ip}:8082";
+      };
+    };
+  };
+
   networking = {
     hostName = "edge";
     firewall = {
@@ -183,6 +196,8 @@ in {
         };
       };
 
+      api.dashboard = true;
+
       metrics.prometheus = {
         entryPoint = "metrics";
         addEntryPointsLabels = true;
@@ -200,11 +215,21 @@ in {
       };
     };
 
-    dynamicConfigOptions.http =
-      routes
-      // {
-        serversTransports.insecure.insecureSkipVerify = true;
+    dynamicConfigOptions.http = lib.recursiveUpdate routes {
+      routers = {
+        traefik = {
+          rule = "Host(`traefik.${labDomain}`)";
+          entryPoints = ["websecure"];
+          service = "api@internal";
+        };
+        traefik-api-internal = {
+          rule = "PathPrefix(`/api`)";
+          entryPoints = ["metrics"];
+          service = "api@internal";
+        };
       };
+      serversTransports.insecure.insecureSkipVerify = true;
+    };
   };
 
   services.cloudflare-warp = {

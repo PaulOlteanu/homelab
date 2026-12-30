@@ -65,6 +65,14 @@
       };
     }
     {
+      name = "smartctl-exporter.json";
+      path = fetchDashboard {
+        id = 22604;
+        revision = 4;
+        hash = "sha256-ah36BdFIcaprUz39hRzuYVzfp3diEBckmalMaOls5kY=";
+      };
+    }
+    {
       name = "proxmox-ve.json";
       path = ../dashboards/proxmox-ve.json;
     }
@@ -76,6 +84,10 @@ in {
       name = "Grafana";
       description = "Metrics & logs (VictoriaMetrics + VictoriaLogs)";
       icon = "grafana.svg";
+      widget = {
+        type = "prometheus";
+        url = "http://${hosts.vms.o11y.ip}:8428";
+      };
     };
   };
 
@@ -118,6 +130,18 @@ in {
               };
             }
           ];
+        }
+        {
+          job_name = "smartctl";
+          scrape_interval = "60s";
+          static_configs =
+            lib.mapAttrsToList (name: cfg: {
+              targets = ["${cfg.ip}:9633"];
+              labels = {
+                instance = name;
+              };
+            })
+            hosts.proxmox;
         }
         {
           job_name = "node";

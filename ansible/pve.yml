@@ -5,6 +5,8 @@
 
   vars:
     ssh_public_keys: "{{ lookup('file', playbook_dir + '/../ssh-keys.json') | from_json }}"
+    smartctl_exporter_version: "0.15.0"
+    smartctl_exporter_sha256: "32ff269f2ca5708e2aa8209c715192efcc32f87bd575cae50a76d391a484976e"
 
   tasks:
     - name: Ensure /root/.ssh directory exists
@@ -51,15 +53,11 @@
           Signed-By: /usr/share/keyrings/proxmox-archive-keyring.gpg
       register: nosub_repo
 
-    - name: Install baseline packages
+    - name: Install Proxmox host hardware packages
       ansible.builtin.apt:
         update_cache: "{{ apt_sources.changed or enterprise_repo.changed or nosub_repo.changed }}"
         cache_valid_time: 3600
         name:
-          - vim
-          - htop
-          - tmux
-          - ncdu
           - intel-microcode
           - smartmontools
         state: present
@@ -69,3 +67,74 @@
         name: smartmontools
         enabled: true
         state: started
+
+    - name: Download prometheus-smartctl-exporter archive
+      ansible.builtin.get_url:
+        url: "https://github.com/prometheus-community/smartctl_exporter/releases/download/v{{ smartctl_exporter_version }}/smartctl_exporter-{{ smartctl_exporter_version }}.linux-amd64.tar.gz"
+        dest: "/var/cache/smartctl_exporter-{{ smartctl_exporter_version }}.linux-amd64.tar.gz"
+        checksum: "sha256:{{ smartctl_exporter_sha256 }}"
+        owner: root
+        group: root
+        mode: "0644"
+
+    - name: Ensure smartctl_exporter version directory exists
+      ansible.builtin.file:
+        path: "/opt/smartctl_exporter-{{ smartctl_exporter_version }}"
+        state: directory
+        owner: root
+        group: root
+        mode: "0755"
+
+    - name: Extract smartctl_exporter binary
+      ansible.builtin.unarchive:
+        src: "/var/cache/smartctl_exporter-{{ smartctl_exporter_version }}.linux-amd64.tar.gz"
+        dest: "/opt/smartctl_exporter-{{ smartctl_exporter_version }}"
+        remote_src: true
+        extra_opts:
+          - --strip-components=1
+          - "smartctl_exporter-{{ smartctl_exporter_version }}.linux-amd64/smartctl_exporter"
+        creates: "/opt/smartctl_exporter-{{ smartctl_exporter_version }}/smartctl_exporter"
+      notify: Restart prometheus-smartctl-exporter
+
+    - name: Link active smartctl_exporter binary
+      ansible.builtin.file:
+        src: "/opt/smartctl_exporter-{{ smartctl_exporter_version }}/smartctl_exporter"
+        dest: /usr/local/bin/smartctl_exporter
+        state: link
+      notify: Restart prometheus-smartctl-exporter
+
+    - name: Install prometheus-smartctl-exporter systemd service
+      ansible.builtin.copy:
+        dest: /etc/systemd/system/prometheus-smartctl-exporter.service
+        owner: root
+        group: root
+        mode: "0644"
+        content: |
+          [Unit]
+          Description=Prometheus smartctl exporter
+          After=network-online.target
+          Wants=network-online.target
+
+          [Service]
+          Type=simple
+          ExecStart=/usr/local/bin/smartctl_exporter --web.listen-address=:9633
+          Restart=always
+          RestartSec=5s
+
+          [Install]
+          WantedBy=multi-user.target
+      notify: Restart prometheus-smartctl-exporter
+
+    - name: Enable and start prometheus-smartctl-exporter
+      ansible.builtin.systemd:
+        name: prometheus-smartctl-exporter
+        daemon_reload: true
+        enabled: true
+        state: started
+
+  handlers:
+    - name: Restart prometheus-smartctl-exporter
+      ansible.builtin.systemd:
+        name: prometheus-smartctl-exporter
+        daemon_reload: true
+        state: restarted

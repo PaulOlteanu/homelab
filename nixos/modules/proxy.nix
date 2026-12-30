@@ -40,6 +40,11 @@
                 default = "Services";
                 description = "Homepage service group.";
               };
+              widget = lib.mkOption {
+                type = lib.types.nullOr (lib.types.attrsOf lib.types.anything);
+                default = null;
+                description = "Optional Homepage service widget configuration.";
+              };
             };
           });
         };

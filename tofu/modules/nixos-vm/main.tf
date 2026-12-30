@@ -93,6 +93,19 @@ resource "proxmox_virtual_environment_vm" "this" {
     size         = var.disk_size
   }
 
+  dynamic "disk" {
+    for_each = var.extra_disks
+    content {
+      datastore_id = disk.value.datastore_id
+      interface    = disk.value.interface
+      iothread     = disk.value.iothread
+      discard      = disk.value.discard
+      ssd          = disk.value.ssd
+      size         = disk.value.size
+      file_format  = disk.value.file_format
+    }
+  }
+
   network_device {
     bridge  = "vmbr0"
     vlan_id = var.vlan_id
@@ -117,6 +130,8 @@ resource "proxmox_virtual_environment_vm" "this" {
   }
 
   lifecycle {
+    prevent_destroy = var.prevent_destroy
+
     precondition {
       condition     = fileexists("${path.root}/../nixos/secrets/host-keys/${var.name}.yaml")
       error_message = "Missing nixos/secrets/host-keys/${var.name}.yaml. Run 'just sops-gen-host-key ${var.name}' before planning/applying."

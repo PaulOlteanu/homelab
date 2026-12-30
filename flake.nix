@@ -67,6 +67,46 @@
         ];
       };
 
+    mkBws = pkgs: let
+      version = "2.1.0";
+      sources = {
+        "aarch64-darwin" = {
+          target = "aarch64-apple-darwin";
+          hash = "sha256-nLHBxuYWTYOy4zmIO6ArTLs3GIzppISxzoJJRDFj4GY=";
+        };
+        "x86_64-darwin" = {
+          target = "x86_64-apple-darwin";
+          hash = "sha256-b2JrOXE2iQKvG5hHwCeRobRmaWnXVh4gR2gc3teZdTc=";
+        };
+        "x86_64-linux" = {
+          target = "x86_64-unknown-linux-gnu";
+          hash = "sha256-uoIzw6Su5dQ+PHO70E2Z6bxauhO7v9BtibBzq+cyuGA=";
+        };
+        "aarch64-linux" = {
+          target = "aarch64-unknown-linux-gnu";
+          hash = "sha256-GCU3VyhuEZ1FATOofrRjv4wc5BjOJMg09PJQ1gy6b54=";
+        };
+      };
+      srcInfo = sources.${pkgs.stdenv.hostPlatform.system};
+    in
+      pkgs.stdenv.mkDerivation {
+        pname = "bws";
+        inherit version;
+        src = pkgs.fetchurl {
+          url = "https://github.com/bitwarden/sdk-sm/releases/download/bws-v${version}/bws-${srcInfo.target}-${version}.zip";
+          inherit (srcInfo) hash;
+        };
+        sourceRoot = ".";
+        nativeBuildInputs =
+          [pkgs.unzip]
+          ++ pkgs.lib.optionals pkgs.stdenv.hostPlatform.isLinux [pkgs.autoPatchelfHook];
+        installPhase = ''
+          runHook preInstall
+          install -Dm755 bws "$out/bin/bws"
+          runHook postInstall
+        '';
+      };
+
     mkDeploy = name: {
       hostname = hosts.vms.${name}.ip;
       sshOpts = [
@@ -142,6 +182,7 @@
     in {
       default = pkgs.mkShell {
         packages = with pkgs; [
+          (mkBws pkgs)
           opentofu
           ansible
           just

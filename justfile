@@ -4,9 +4,9 @@ set shell := ["bash", "-euo", "pipefail", "-c"]
 default:
     @just --list
 
-# Enter the Nix dev shell
+# Enter the Nix dev shell in fish
 dev:
-    nix develop
+    nix develop -c fish
 
 # Initialize OpenTofu providers and backend
 [working-directory: 'tofu']

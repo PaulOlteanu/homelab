@@ -18,6 +18,18 @@ locals {
     packages = ["qemu-guest-agent"]
     runcmd   = ["systemctl enable --now qemu-guest-agent"]
   }
+
+  target_ip = (
+    var.ip_address == "dhcp"
+    ? try(
+      [
+        for ip in flatten(proxmox_virtual_environment_vm.this.ipv4_addresses) :
+        ip if ip != "127.0.0.1" && !startswith(ip, "169.254.")
+      ][0],
+      null
+    )
+    : split("/", var.ip_address)[0]
+  )
 }
 
 resource "proxmox_virtual_environment_file" "cloud_init" {
@@ -57,11 +69,11 @@ resource "proxmox_virtual_environment_vm" "this" {
     type  = "host"
   }
 
-  # Keep floating == dedicated (Proxmox UI default) so the virtio-balloon device
-  # reports accurate guest RAM usage without dynamically shrinking memory.
+  # Keep floating == dedicated by default so virtio-balloon reports accurate guest
+  # RAM without shrinking; set min_memory < memory on bursty VMs to allow ballooning.
   memory {
     dedicated = var.memory
-    floating  = var.memory
+    floating  = coalesce(var.min_memory, var.memory)
   }
 
   scsi_hardware = "virtio-scsi-single"
