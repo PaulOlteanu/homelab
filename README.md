@@ -34,7 +34,7 @@ Proxmox VE 9 cluster (`titan1` & `titan2`) managed with OpenTofu (`bpg/proxmox` 
   - `modules/nixos-vm/`: Hands-off NixOS VM module (`nixos-anywhere` + `disko`)
   - `vms.tf`, `vms/`: Workload VMs (`o11y.tf`, `edge.tf`, `builder.tf`, `apps.tf`)
   - `outputs.tf`: VM IPs, sensitive PBS encryption keys, and WARP Connector token
-- `ansible/`: Proxmox VE & PBS host baseline (`titan1`, `titan2`, `pbs-1`, `pbs-2` — SSH keys & hardening, APT repos, PBS users/metrics, `node_exporter`, and `systemd-journal-upload`)
+- `ansible/`: Proxmox VE & PBS host configuration (`site.yml` importing `pve.yml`, `pbs.yml`, and `common.yml` — SSH keys & hardening, APT repos, PBS install/datastore/jobs/users/metrics, `node_exporter`, and `systemd-journal-upload`)
 
 ## Secrets (`bws` & `sops`)
 OpenTofu recipes (and PBS password bootstrap/rotation in Ansible) expect these secrets in Bitwarden Secrets Manager (`BWS_ACCESS_TOKEN` set in your shell):
@@ -119,7 +119,7 @@ just tofu-plan
 just tofu-apply
 just tofu-output
 just nixos-deploy              # or: just nixos-deploy .#edge / .#o11y / .#builder / .#apps
-just pve-check                 # supports extra args e.g. --limit titan1
-just pve-apply                 # or: bws run -- just pve-apply (to bootstrap/rotate PBS passwords)
+just ansible-check             # supports extra args e.g. --limit pbs or --limit titan1
+just ansible-apply             # or: bws run -- just ansible-apply (to bootstrap/rotate PBS passwords)
 just ssh o11y                  # also works for edge, builder, apps, titan1, titan2, pbs-1, pbs-2
 ```

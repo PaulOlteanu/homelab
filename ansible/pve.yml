@@ -1,0 +1,71 @@
+---
+- name: Configure Proxmox VE hosts
+  hosts: proxmox
+  become: false
+
+  vars:
+    ssh_public_keys: "{{ lookup('file', playbook_dir + '/../ssh-keys.json') | from_json }}"
+
+  tasks:
+    - name: Ensure /root/.ssh directory exists
+      ansible.builtin.file:
+        path: /root/.ssh
+        state: directory
+        owner: root
+        group: root
+        mode: "0700"
+
+    - name: Sync root authorized_keys from ssh-keys.json
+      ansible.builtin.copy:
+        dest: /root/.ssh/authorized_keys
+        owner: root
+        group: root
+        mode: "0600"
+        content: "{{ ssh_public_keys | join('\n') }}\n"
+
+    - name: Enable non-free-firmware in debian.sources
+      ansible.builtin.replace:
+        path: /etc/apt/sources.list.d/debian.sources
+        regexp: "^(Components: (?!.*\\bnon-free-firmware\\b).*)$"
+        replace: '\1 non-free-firmware'
+      register: apt_sources
+
+    - name: Remove Proxmox and Ceph enterprise repos
+      ansible.builtin.file:
+        path: "{{ item }}"
+        state: absent
+      loop:
+        - /etc/apt/sources.list.d/pve-enterprise.sources
+        - /etc/apt/sources.list.d/ceph.sources
+      register: enterprise_repo
+
+    - name: Add Proxmox no-subscription repo
+      ansible.builtin.copy:
+        dest: /etc/apt/sources.list.d/pve-no-subscription.sources
+        mode: "0644"
+        content: |
+          Types: deb
+          URIs: http://download.proxmox.com/debian/pve
+          Suites: trixie
+          Components: pve-no-subscription
+          Signed-By: /usr/share/keyrings/proxmox-archive-keyring.gpg
+      register: nosub_repo
+
+    - name: Install baseline packages
+      ansible.builtin.apt:
+        update_cache: "{{ apt_sources.changed or enterprise_repo.changed or nosub_repo.changed }}"
+        cache_valid_time: 3600
+        name:
+          - vim
+          - htop
+          - tmux
+          - ncdu
+          - intel-microcode
+          - smartmontools
+        state: present
+
+    - name: Enable smartmontools
+      ansible.builtin.systemd:
+        name: smartmontools
+        enabled: true
+        state: started

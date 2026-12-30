@@ -51,13 +51,13 @@ nixos-check:
 nixos-update:
     nix flake update
 
-# Dry-run Ansible playbook (pass extra args e.g. --limit titan1)
-pve-check *args:
-    ansible-playbook -i ansible/inventory.sh ansible/proxmox-hosts.yml --check --diff {{args}}
+# Dry-run Ansible playbooks (pass extra args e.g. --limit pbs or --limit titan1)
+ansible-check *args:
+    ansible-playbook -i ansible/inventory.sh ansible/site.yml --check --diff {{args}}
 
-# Apply Ansible playbook (pass extra args e.g. --limit titan1)
-pve-apply *args:
-    ansible-playbook -i ansible/inventory.sh ansible/proxmox-hosts.yml {{args}}
+# Apply Ansible playbooks (pass extra args e.g. --limit pbs or --limit titan1)
+ansible-apply *args:
+    ansible-playbook -i ansible/inventory.sh ansible/site.yml {{args}}
 
 # Edit SOPS-encrypted NixOS secrets for a host
 sops-edit host:

@@ -1,0 +1,9 @@
+---
+- name: Configure Proxmox VE hosts
+  ansible.builtin.import_playbook: pve.yml
+
+- name: Configure Proxmox Backup Server hosts
+  ansible.builtin.import_playbook: pbs.yml
+
+- name: Configure shared SSH hardening, metrics, and log forwarding
+  ansible.builtin.import_playbook: common.yml
