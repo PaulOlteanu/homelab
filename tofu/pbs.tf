@@ -5,12 +5,12 @@ locals {
     pbs-2 = {
       source_node     = "titan1"
       exclude_pbs_key = "pbs-1"
-      schedule        = "*-*-* 04:00:00"
+      schedule        = "*-*-* 09:00:00"
     }
     pbs-1 = {
       source_node     = "titan2"
       exclude_pbs_key = "pbs-2"
-      schedule        = "*-*-* 04:30:00"
+      schedule        = "*-*-* 09:30:00"
     }
   }
 }

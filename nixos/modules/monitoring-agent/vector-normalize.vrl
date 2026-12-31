@@ -1,0 +1,87 @@
+out = {}
+out._time = .timestamp
+out.host = string(.host) ?? "unknown"
+
+# Clean service name: prefer _SYSTEMD_UNIT (without .service), but ignore
+# transient *.scope units (e.g. session-106.scope from SSH/deploy-rs) in favor
+# of SYSLOG_IDENTIFIER so they don't explode stream cardinality.
+unit = string(._SYSTEMD_UNIT) ?? ""
+ident = string(.SYSLOG_IDENTIFIER) ?? ""
+if unit != "" && !ends_with(unit, ".scope") {
+  svc = replace(unit, r'\.service$', "")
+  out.service = replace(svc, r'^user@\d+$', "user-session")
+} else if ident != "" {
+  out.service = if ident == "sshd-session" { "sshd" } else { ident }
+} else {
+  out.service = "system"
+}
+
+# Default level from journald PRIORITY (0..7)
+prio = string(.PRIORITY) ?? "6"
+out.level = if prio == "0" || prio == "1" || prio == "2" || prio == "3" {
+  "error"
+} else if prio == "4" {
+  "warn"
+} else if prio == "7" {
+  "debug"
+} else {
+  "info"
+}
+
+# Strip ANSI escape codes globally
+raw_msg = string(.message) ?? ""
+msg = strip_ansi_escape_codes(raw_msg)
+trimmed = strip_whitespace(msg)
+out._msg = msg
+
+# Unpack JSON log lines (Traefik, Grafana, VictoriaMetrics, VictoriaLogs, etc.)
+if starts_with(trimmed, "{") && ends_with(trimmed, "}") {
+  parsed_raw, err = parse_json(trimmed)
+  parsed, obj_err = object(parsed_raw)
+  if err == null && obj_err == null {
+    if is_string(parsed.msg) {
+      out._msg = string(parsed.msg) ?? out._msg
+      del(parsed.msg)
+    } else if is_string(parsed.message) {
+      out._msg = string(parsed.message) ?? out._msg
+      del(parsed.message)
+    }
+
+    raw_lvl = ""
+    if is_string(parsed.level) {
+      raw_lvl = downcase(string(parsed.level) ?? "")
+      del(parsed.level)
+    } else if is_string(parsed.lvl) {
+      raw_lvl = downcase(string(parsed.lvl) ?? "")
+      del(parsed.lvl)
+    }
+    if raw_lvl != "" {
+      out.level = if raw_lvl == "warning" {
+        "warn"
+      } else if raw_lvl == "err" || raw_lvl == "fatal" || raw_lvl == "panic" || raw_lvl == "critical" {
+        "error"
+      } else if raw_lvl == "trace" {
+        "debug"
+      } else {
+        raw_lvl
+      }
+    }
+
+    del(parsed.time)
+    del(parsed.ts)
+    del(parsed.t)
+    del(parsed.timestamp)
+
+    out = merge(parsed, out)
+  }
+} else {
+  # Parse Rust tracing-subscriber lines (e.g. warp-svc, harmonia)
+  tracing, err = parse_regex(trimmed, r'^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?Z\s+(?P<level>TRACE|DEBUG|INFO|WARN|ERROR)\s+(?P<rest>.*)$')
+  if err == null {
+    lvl = downcase(string(tracing.level) ?? "info")
+    out.level = if lvl == "trace" { "debug" } else { lvl }
+    out._msg = string(tracing.rest) ?? msg
+  }
+}
+
+. = out

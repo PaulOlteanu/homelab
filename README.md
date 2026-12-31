@@ -14,15 +14,14 @@ Proxmox VE 9 cluster (`titan1` & `titan2`) managed with OpenTofu (`bpg/proxmox` 
 - `ssh_known_hosts`: Tracked SSH host public keys for all PVE, PBS, and NixOS hosts (used by `deploy-rs`, Ansible, and `just ssh`)
 - `.sops.yaml`: SOPS `age` encryption rules for NixOS secrets
 - `scripts/`: Standalone `shellcheck`/`shfmt`-checked helper scripts (`ssh.sh`, `sops-gen-host-key.sh`, `nixos-install.sh`)
-- `nixos/`: NixOS modules, services, dashboards, encrypted secrets, and host configs
+- `nixos/`: NixOS modules, services, encrypted secrets, and host configs
   - `common.nix`, `disko.nix`: Shared VM baseline (`zramSwap`, SSH, `sops-nix`, Harmonia cache)
-  - `modules/`: Reusable cross-host NixOS modules (`monitoring-agent.nix` for `node_exporter` + `systemd-journal-upload`, `proxy.nix` for host-declared Traefik routes & Homepage cards)
-  - `services/`: Self-contained per-service modules (`traefik.nix`, `warp-connector.nix`, `victoriametrics.nix`, `victorialogs.nix`, `grafana.nix`, `homepage.nix`, `harmonia.nix`)
+  - `modules/`: Reusable cross-host NixOS modules (`monitoring-agent/` for `node_exporter` + `vector`, `proxy.nix` for host-declared Traefik routes & Homepage cards)
+  - `services/`: Self-contained per-service modules (`traefik.nix`, `warp-connector/`, `victoriametrics.nix`, `victorialogs.nix`, `grafana/`, `homepage.nix`, `harmonia.nix`)
   - `hosts/`: Thin per-VM manifests (`edge.nix`, `o11y.nix`, `builder.nix`, `apps.nix`) composing `services/`
   - `secrets/edge.yaml`: SOPS-encrypted runtime secrets for `edge`
   - `secrets/builder.yaml`: SOPS-encrypted Harmonia binary cache signing key for `builder`
   - `secrets/host-keys/`: SOPS-encrypted SSH host keys injected during `nixos-anywhere` bootstrap
-  - `dashboards/proxmox-ve.json`: Provisioned Proxmox VE & PBS Grafana dashboard
 - `tofu/`: OpenTofu configuration (remote AES-GCM encrypted state on Cloudflare R2)
   - `providers.tf`, `variables.tf`: Backend, AES-GCM state encryption, providers, and shared locals
   - `proxmox.tf`: Pinned + SHA512-verified Debian 13 `genericcloud` image on both nodes and PVE InfluxDB metric server (`o11y`)
@@ -32,7 +31,7 @@ Proxmox VE 9 cluster (`titan1` & `titan2`) managed with OpenTofu (`bpg/proxmox` 
   - `modules/nixos-vm/`: Hands-off NixOS VM module (`nixos-anywhere` + `disko`)
   - `vms.tf`, `vms/`: Workload VMs (`o11y.tf`, `edge.tf`, `builder.tf`, `apps.tf`)
   - `outputs.tf`: VM IPs, sensitive PBS encryption keys, and WARP Connector token
-- `ansible/`: Proxmox VE & PBS host configuration (`site.yml` importing `pve.yml`, `pbs.yml`, and `common.yml` — SSH keys & hardening, APT repos, PBS install/datastore/jobs/users/metrics, `node_exporter`, and `systemd-journal-upload`)
+- `ansible/`: Proxmox VE & PBS host configuration (`site.yml` importing `pve.yml`, `pbs.yml`, and `common.yml` — SSH keys & hardening, APT repos, PBS install/datastore/jobs/users/metrics, `node_exporter`, and `vector`)
 
 ## Secrets (`bws` & `sops`)
 OpenTofu recipes (and PBS password bootstrap/rotation in Ansible) expect these secrets in Bitwarden Secrets Manager (`BWS_ACCESS_TOKEN` set in your shell):

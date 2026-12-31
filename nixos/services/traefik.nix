@@ -11,6 +11,7 @@
     subdomain,
     url,
     insecure ? false,
+    rootRedirect ? null,
   }: let
     isApex = subdomain == "@";
     name =
@@ -21,20 +22,33 @@
       if isApex
       then labDomain
       else "${subdomain}.${labDomain}";
-  in {
-    routers.${name} = {
-      rule = "Host(`${host}`)";
-      entryPoints = ["websecure"];
-      service = name;
-    };
-    services.${name}.loadBalancer =
-      {
-        servers = [{inherit url;}];
-      }
-      // lib.optionalAttrs insecure {
-        serversTransport = "insecure";
+    redirectMiddleware = "${name}-root-redirect";
+  in
+    {
+      routers.${name} =
+        {
+          rule = "Host(`${host}`)";
+          entryPoints = ["websecure"];
+          service = name;
+        }
+        // lib.optionalAttrs (rootRedirect != null) {
+          middlewares = [redirectMiddleware];
+        };
+      services.${name}.loadBalancer =
+        {
+          servers = [{inherit url;}];
+        }
+        // lib.optionalAttrs insecure {
+          serversTransport = "insecure";
+        };
+    }
+    // lib.optionalAttrs (rootRedirect != null) {
+      middlewares.${redirectMiddleware}.redirectRegex = {
+        regex = "^(https?://[^/]+)/?$";
+        replacement = "\${1}${rootRedirect}";
+        permanent = false;
       };
-  };
+    };
 
   nixosRoutes = lib.concatLists (
     lib.mapAttrsToList (
@@ -44,7 +58,7 @@
             mkProxyRoute {
               inherit subdomain;
               url = "${proxyCfg.scheme}://${hosts.vms.${hostName}.ip}:${toString proxyCfg.port}";
-              inherit (proxyCfg) insecure;
+              inherit (proxyCfg) insecure rootRedirect;
             }
         )
         hostCfg.config.homelab.proxy
@@ -94,7 +108,7 @@ in {
       8082 # Traefik Prometheus metrics & internal API
     ];
     allowedUDPPorts = [
-      443 # HTTP/3 (QUIC)
+      443
     ];
   };
 
@@ -114,6 +128,8 @@ in {
     environmentFiles = [config.sops.templates."traefik.env".path];
 
     staticConfigOptions = {
+      log.format = "json";
+
       entryPoints = {
         web = {
           address = ":80";

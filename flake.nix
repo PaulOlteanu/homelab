@@ -151,7 +151,7 @@
             shellcheck \
               ${./ansible/inventory.sh} \
               ${./scripts}/* \
-              ${./nixos/scripts}/*
+              ${./nixos/services/warp-connector/warp-connector-setup.sh}
             touch $out
           '';
       in

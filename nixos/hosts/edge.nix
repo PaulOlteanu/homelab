@@ -1,7 +1,7 @@
 {...}: {
   imports = [
     ../services/traefik.nix
-    ../services/warp-connector.nix
+    ../services/warp-connector
   ];
 
   networking.hostName = "edge";

@@ -5,8 +5,17 @@
 
   vars:
     o11y_ip: "{{ (lookup('file', playbook_dir + '/../hosts.json') | from_json).vms.o11y.ip }}"
+    vector_version: "0.64.0"
+    vector_deb_sha256: "b7aa9eba2f214452eff60c8e37bf7749fecb951bea95e538d70c9febcb30b576"
 
   tasks:
+    - name: Set timezone to UTC
+      community.general.timezone:
+        name: UTC
+      notify:
+        - Restart pvescheduler
+        - Restart proxmox-backup-proxy
+
     - name: Harden sshd
       ansible.builtin.copy:
         dest: /etc/ssh/sshd_config.d/00-hardening.conf
@@ -18,15 +27,24 @@
         validate: "sshd -t -f %s"
       notify: Reload ssh
 
-    - name: Remove unused mDNS / Avahi packages
+    - name: Remove unused mDNS / Avahi and legacy journal-upload packages
       ansible.builtin.apt:
         name:
           - avahi-daemon
           - libnss-mdns
+          - systemd-journal-remote
         state: absent
         purge: true
 
-    - name: Install baseline packages, node exporter, and journal upload
+    - name: Remove legacy systemd-journal-upload config
+      ansible.builtin.file:
+        path: "{{ item }}"
+        state: absent
+      loop:
+        - /etc/systemd/journal-upload.conf
+        - /etc/systemd/system/systemd-journal-upload.service.d
+
+    - name: Install baseline packages and node exporter
       ansible.builtin.apt:
         update_cache: true
         cache_valid_time: 3600
@@ -37,45 +55,81 @@
           - ncdu
           - curl
           - prometheus-node-exporter
-          - systemd-journal-remote
         state: present
 
-    - name: Configure systemd-journal-upload
+    - name: Download Vector Debian package
+      ansible.builtin.get_url:
+        url: "https://github.com/vectordotdev/vector/releases/download/v{{ vector_version }}/vector_{{ vector_version }}-1_amd64.deb"
+        dest: "/var/cache/vector_{{ vector_version }}-1_amd64.deb"
+        checksum: "sha256:{{ vector_deb_sha256 }}"
+        owner: root
+        group: root
+        mode: "0644"
+
+    - name: Install Vector
+      ansible.builtin.apt:
+        deb: "/var/cache/vector_{{ vector_version }}-1_amd64.deb"
+        state: present
+
+    - name: Grant Vector user access to systemd-journal
+      ansible.builtin.user:
+        name: vector
+        groups: systemd-journal
+        append: true
+      notify: Restart vector
+
+    - name: Deploy shared Vector VRL normalization script
       ansible.builtin.copy:
-        dest: /etc/systemd/journal-upload.conf
+        src: "{{ playbook_dir }}/../nixos/modules/monitoring-agent/vector-normalize.vrl"
+        dest: /etc/vector/normalize.vrl
+        owner: root
+        group: root
+        mode: "0644"
+      notify: Restart vector
+
+    - name: Configure Vector journald -> VictoriaLogs pipeline
+      ansible.builtin.copy:
+        dest: /etc/vector/vector.yaml
+        owner: root
+        group: root
         mode: "0644"
         content: |
-          [Upload]
-          URL=http://{{ o11y_ip }}:9428/insert/journald
-      notify: Restart systemd-journal-upload
+          sources:
+            journald:
+              type: journald
+              current_boot_only: false
 
-    - name: Ensure systemd-journal-upload drop-in directory exists
-      ansible.builtin.file:
-        path: /etc/systemd/system/systemd-journal-upload.service.d
-        state: directory
-        mode: "0755"
+          transforms:
+            normalize:
+              type: remap
+              inputs:
+                - journald
+              file: /etc/vector/normalize.vrl
 
-    - name: Keep systemd-journal-upload restarting on transient failures
-      ansible.builtin.copy:
-        dest: /etc/systemd/system/systemd-journal-upload.service.d/restart.conf
-        mode: "0644"
-        content: |
-          [Unit]
-          StartLimitIntervalSec=0
+          sinks:
+            victorialogs:
+              type: http
+              inputs:
+                - normalize
+              uri: "http://{{ o11y_ip }}:9428/insert/jsonline?_stream_fields=host,service&_msg_field=_msg&_time_field=_time"
+              compression: gzip
+              encoding:
+                codec: json
+              framing:
+                method: newline_delimited
+              healthcheck:
+                enabled: false
+        validate: "/usr/bin/vector validate --no-environment %s"
+      notify: Restart vector
 
-          [Service]
-          Restart=always
-          RestartSec=5s
-      notify: Restart systemd-journal-upload
-
-    - name: Enable node exporter and journal upload
+    - name: Enable node exporter and Vector
       ansible.builtin.systemd:
         name: "{{ item }}"
         enabled: true
         state: started
       loop:
         - prometheus-node-exporter
-        - systemd-journal-upload
+        - vector
 
   handlers:
     - name: Reload ssh
@@ -83,8 +137,19 @@
         name: ssh
         state: reloaded
 
-    - name: Restart systemd-journal-upload
+    - name: Restart vector
       ansible.builtin.systemd:
-        name: systemd-journal-upload
-        daemon_reload: true
+        name: vector
         state: restarted
+
+    - name: Restart pvescheduler
+      ansible.builtin.systemd:
+        name: pvescheduler
+        state: restarted
+      when: "'proxmox' in group_names"
+
+    - name: Restart proxmox-backup-proxy
+      ansible.builtin.systemd:
+        name: proxmox-backup-proxy
+        state: restarted
+      when: "'pbs' in group_names"

@@ -66,7 +66,7 @@
     }
     {
       name = "proxmox-ve.json";
-      path = ../dashboards/proxmox-ve.json;
+      path = ./proxmox-ve.json;
     }
   ];
 in {
@@ -111,6 +111,10 @@ in {
       };
       auth.disable_login_form = true;
       analytics.reporting_enabled = false;
+      "log.console".format = "json";
+      news.news_feed_enabled = false;
+      plugins.plugin_admin_enabled = false;
+      unified_alerting.enabled = false;
     };
 
     provision = {

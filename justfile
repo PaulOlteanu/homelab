@@ -37,7 +37,7 @@ tofu-validate:
 fmt:
     alejandra .
     tofu -chdir=tofu fmt -recursive
-    shfmt -w -i 2 -ci scripts/ nixos/scripts/ ansible/inventory.sh
+    shfmt -w -i 2 -ci scripts/ nixos/services/warp-connector/warp-connector-setup.sh ansible/inventory.sh
 
 # Deploy NixOS configs (all hosts, or pass e.g. .#o11y)
 nixos-deploy *args:

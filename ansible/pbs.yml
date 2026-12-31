@@ -123,7 +123,7 @@
           - backups
           - /mnt/datastore/backups
           - --gc-schedule
-          - Sun 05:30
+          - Sun 10:30
       when: (pbs_datastores.stdout | from_json | selectattr('name', 'equalto', 'backups') | list) | length == 0
 
     - name: Ensure PBS backups datastore GC schedule
@@ -134,12 +134,12 @@
           - update
           - backups
           - --gc-schedule
-          - Sun 05:30
+          - Sun 10:30
       vars:
         backups_ds: "{{ (pbs_datastores.stdout | from_json | selectattr('name', 'equalto', 'backups') | list | first) | default({}) }}"
       when:
         - backups_ds | length > 0
-        - backups_ds['gc-schedule'] | default('') != 'Sun 05:30'
+        - backups_ds['gc-schedule'] | default('') != 'Sun 10:30'
 
     - name: Set PBS root password for web UI login
       ansible.builtin.user:
@@ -267,7 +267,7 @@
           - --store
           - backups
           - --schedule
-          - "*-*-* 05:00"
+          - "*-*-* 10:00"
           - --keep-daily
           - "7"
           - --keep-weekly
@@ -282,7 +282,7 @@
           - update
           - prune-backups
           - --schedule
-          - "*-*-* 05:00"
+          - "*-*-* 10:00"
           - --keep-daily
           - "7"
           - --keep-weekly
@@ -292,7 +292,7 @@
       when:
         - prune_job | length > 0
         - >-
-          prune_job.schedule | default('') != '*-*-* 05:00' or
+          prune_job.schedule | default('') != '*-*-* 10:00' or
           prune_job['keep-daily'] | default(0) != 7 or
           prune_job['keep-weekly'] | default(0) != 4
 
@@ -318,7 +318,7 @@
           - --store
           - backups
           - --schedule
-          - Sun 06:00
+          - Sun 11:00
           - --ignore-verified
           - "true"
       when: (pbs_verify_jobs.stdout | from_json | selectattr('id', 'equalto', 'verify-backups') | list) | length == 0
@@ -331,7 +331,7 @@
           - update
           - verify-backups
           - --schedule
-          - Sun 06:00
+          - Sun 11:00
           - --ignore-verified
           - "true"
       vars:
@@ -339,7 +339,7 @@
       when:
         - verify_job | length > 0
         - >-
-          verify_job.schedule | default('') != 'Sun 06:00' or
+          verify_job.schedule | default('') != 'Sun 11:00' or
           verify_job['ignore-verified'] | default(false) != true
 
     - name: Configure PBS metric server

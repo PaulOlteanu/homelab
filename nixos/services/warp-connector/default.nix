@@ -17,7 +17,7 @@
   warpConnectorSetup = pkgs.writeShellApplication {
     name = "warp-connector-setup";
     runtimeInputs = [warpPkg pkgs.coreutils];
-    text = builtins.readFile ../scripts/warp-connector-setup.sh;
+    text = builtins.readFile ./warp-connector-setup.sh;
   };
 in {
   nixpkgs.config.allowUnfreePredicate = pkg:
@@ -28,27 +28,35 @@ in {
       checkReversePath = "loose";
       trustedInterfaces = ["CloudflareWARP"];
     };
-    nftables.tables.mss-clamp = {
-      family = "inet";
-      content = ''
-        chain forward {
-          type filter hook forward priority mangle; policy accept;
-          # Clamp TCP MSS to PMTU on forwarded traffic to prevent WARP MTU blackholes
-          tcp flags syn / syn,rst tcp option maxseg size set rt mtu
-        }
-      '';
-    };
-    nat = {
-      enable = true;
-      enableIPv6 = true;
-      externalInterface = "en+";
-      internalInterfaces = ["CloudflareWARP"];
+    nftables.tables = {
+      mss-clamp = {
+        family = "inet";
+        content = ''
+          chain forward {
+            type filter hook forward priority mangle; policy accept;
+            # Clamp TCP MSS to PMTU on forwarded traffic to prevent WARP MTU blackholes
+            tcp flags syn / syn,rst tcp option maxseg size set rt mtu
+          }
+        '';
+      };
+      # Masquerade WARP traffic onto VLAN 10 without hardcoding the NIC name
+      # (networking.nat.externalInterface doesn't support iptables-style "en+" under nftables).
+      warp-nat = {
+        family = "inet";
+        content = ''
+          chain postrouting {
+            type nat hook postrouting priority srcnat; policy accept;
+            iifname "CloudflareWARP" oifname != "CloudflareWARP" masquerade
+          }
+        '';
+      };
     };
   };
 
-  # Keep accepting IPv6 Router Advertisements when IPv6 forwarding is enabled
-  # (networking.nat.enableIPv6 sets net.ipv6.conf.all.forwarding = 1).
+  # Enable IPv4/IPv6 forwarding for WARP Connector and keep accepting IPv6 RAs
   boot.kernel.sysctl = {
+    "net.ipv4.conf.all.forwarding" = 1;
+    "net.ipv6.conf.all.forwarding" = 1;
     "net.ipv6.conf.all.accept_ra" = 2;
     "net.ipv6.conf.default.accept_ra" = 2;
   };
@@ -63,6 +71,8 @@ in {
     enable = true;
     package = warpPkg;
   };
+
+  systemd.services.cloudflare-warp.environment.NO_COLOR = "1";
 
   systemd.services.warp-connector-setup = {
     description = "Register and connect Cloudflare WARP Connector";

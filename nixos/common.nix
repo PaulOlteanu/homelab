@@ -14,7 +14,7 @@
 in {
   imports = [
     (modulesPath + "/profiles/qemu-guest.nix")
-    ./modules/monitoring-agent.nix
+    ./modules/monitoring-agent
     ./modules/proxy.nix
   ];
 

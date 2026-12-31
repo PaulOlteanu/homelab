@@ -16,6 +16,11 @@
           default = false;
           description = "Skip TLS certificate verification on HTTPS backends.";
         };
+        rootRedirect = lib.mkOption {
+          type = lib.types.nullOr lib.types.str;
+          default = null;
+          description = "Optional path to redirect requests for / to (e.g. /select/vmui/).";
+        };
         homepage = lib.mkOption {
           default = null;
           description = "Optional Homepage dashboard entry for this proxied service.";

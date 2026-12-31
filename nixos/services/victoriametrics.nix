@@ -12,6 +12,40 @@
     })
     (hosts.proxmox // hosts.pbs // (lib.removeAttrs (hosts.vms or {}) ["o11y"]));
 in {
+  homelab.proxy.metrics = {
+    port = 8428;
+    rootRedirect = "/vmui";
+    homepage = {
+      name = "VictoriaMetrics";
+      description = "Metrics storage & MetricsQL explorer (vmui)";
+      icon = "victoriametrics.svg";
+      widget = {
+        type = "prometheusmetric";
+        url = "http://${hosts.vms.o11y.ip}:8428";
+        metrics = [
+          {
+            label = "Targets";
+            query = "sum(up)";
+            format.type = "number";
+          }
+          {
+            label = "Samples/s";
+            query = "sum(rate(vm_rows_inserted_total[5m]))";
+            format = {
+              type = "number";
+              maximumFractionDigits = 0;
+            };
+          }
+          {
+            label = "Stored";
+            query = "sum(vm_data_size_bytes)";
+            format.type = "bbytes";
+          }
+        ];
+      };
+    };
+  };
+
   networking.firewall.allowedTCPPorts = [
     8428 # VictoriaMetrics HTTP API / ingestion
   ];
@@ -22,6 +56,8 @@ in {
     retentionPeriod = "90d";
     extraOptions = [
       "-memory.allowedPercent=30"
+      "-storage.minFreeDiskSpaceBytes=5GiB"
+      "-loggerFormat=json"
     ];
     prometheusConfig = {
       global = {
