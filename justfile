@@ -39,10 +39,6 @@ fmt:
     tofu -chdir=tofu fmt -recursive
     shfmt -w -i 2 -ci scripts/ nixos/services/warp-connector/warp-connector-setup.sh ansible/inventory.sh
 
-# Deploy NixOS configs (all hosts, or pass e.g. .#o11y)
-nixos-deploy *args:
-    nix run .#deploy-rs -- --skip-checks {{args}}
-
 # Evaluate NixOS flake and lint shell scripts
 check:
     nix flake check
