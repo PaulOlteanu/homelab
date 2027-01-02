@@ -143,21 +143,9 @@
           } ''
             echo "$hosts" > $out
           '';
-
-        shellcheck =
-          pkgs.runCommand "shellcheck" {
-            nativeBuildInputs = [pkgs.shellcheck];
-          } ''
-            shellcheck \
-              ${./ansible/inventory.sh} \
-              ${./scripts}/* \
-              ${./nixos/services/warp-connector/warp-connector-setup.sh}
-            touch $out
-          '';
       in
         {
           nixos-eval = evalCheck;
-          inherit shellcheck;
         }
         // nixpkgs.lib.optionalAttrs (system == targetSystem) (
           deploy-rs.lib.${targetSystem}.deployChecks self.deploy

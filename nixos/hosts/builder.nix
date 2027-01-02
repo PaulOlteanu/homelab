@@ -1,6 +1,7 @@
 {...}: {
   imports = [
     ../services/harmonia.nix
+    ../services/github-runner.nix
   ];
 
   networking.hostName = "builder";

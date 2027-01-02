@@ -1,0 +1,60 @@
+name: Deploy NixOS
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - "flake.nix"
+      - "flake.lock"
+      - "hosts.json"
+      - "ssh-keys.json"
+      - "ssh_known_hosts"
+      - "nixos/**"
+      - ".github/workflows/deploy.yml"
+  workflow_dispatch:
+    inputs:
+      host:
+        description: "Single host to deploy (leave empty to deploy all)"
+        required: false
+        type: string
+
+concurrency:
+  group: nixos-deploy
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: [self-hosted, homelab]
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Run flake checks
+        run: nix flake check
+
+      - name: Deploy NixOS hosts
+        env:
+          TARGET_HOST: ${{ inputs.host }}
+        run: |
+          set -euo pipefail
+          eval "$(ssh-agent -s)"
+          trap 'ssh-agent -k' EXIT
+          ssh-add "$DEPLOY_SSH_KEY"
+
+          if [[ -n "$TARGET_HOST" ]]; then
+            nix run .#deploy-rs -- --skip-checks ".#${TARGET_HOST}"
+            exit 0
+          fi
+
+          # Deploy all other hosts before builder so a self-deploy doesn't interrupt them
+          other_hosts=$(jq -r '.vms | keys[] | select(. != "builder")' hosts.json)
+          for host in $other_hosts; do
+            echo "::group::Deploying ${host}"
+            nix run .#deploy-rs -- --skip-checks ".#${host}"
+            echo "::endgroup::"
+          done
+
+          echo "::group::Deploying builder"
+          nix run .#deploy-rs -- --skip-checks ".#builder"
+          echo "::endgroup::"

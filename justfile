@@ -44,8 +44,9 @@ nixos-deploy *args:
     nix run .#deploy-rs -- --skip-checks {{args}}
 
 # Evaluate NixOS flake and lint shell scripts
-nixos-check:
+check:
     nix flake check
+    shellcheck scripts/* ansible/inventory.sh nixos/services/warp-connector/warp-connector-setup.sh
 
 # Update NixOS flake inputs
 nixos-update:
@@ -66,10 +67,6 @@ sops-edit host:
 # Pre-generate an SSH host key in SOPS (and update ssh_known_hosts + .sops.yaml) for a new NixOS VM
 sops-gen-host-key host:
     ./scripts/sops-gen-host-key.sh {{host}}
-
-# Check Cloudflare WARP Connector status on edge
-warp-status:
-    ./scripts/ssh.sh edge "warp-cli status && warp-cli registration show"
 
 # SSH into a homelab host (pass extra args e.g. `-J admin@10.0.10.10` when remote)
 [positional-arguments]

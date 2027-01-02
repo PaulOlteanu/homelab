@@ -17,10 +17,10 @@ Proxmox VE 9 cluster (`titan1` & `titan2`) managed with OpenTofu (`bpg/proxmox` 
 - `nixos/`: NixOS modules, services, encrypted secrets, and host configs
   - `common.nix`, `disko.nix`: Shared VM baseline (`zramSwap`, SSH, `sops-nix`, Harmonia cache)
   - `modules/`: Reusable cross-host NixOS modules (`monitoring-agent/` for `node_exporter` + `vector`, `proxy.nix` for host-declared Traefik routes & Homepage cards)
-  - `services/`: Self-contained per-service modules (`traefik.nix`, `warp-connector/`, `victoriametrics.nix`, `victorialogs.nix`, `grafana/`, `homepage.nix`, `harmonia.nix`)
+  - `services/`: Self-contained per-service modules (`traefik.nix`, `warp-connector/`, `victoriametrics.nix`, `victorialogs.nix`, `grafana/`, `homepage.nix`, `harmonia.nix`, `github-runner.nix`)
   - `hosts/`: Thin per-VM manifests (`edge.nix`, `o11y.nix`, `builder.nix`, `apps.nix`) composing `services/`
   - `secrets/edge.yaml`: SOPS-encrypted runtime secrets for `edge`
-  - `secrets/builder.yaml`: SOPS-encrypted Harmonia binary cache signing key for `builder`
+  - `secrets/builder.yaml`: SOPS-encrypted Harmonia signing key, GitHub Actions runner token, and deploy SSH key for `builder`
   - `secrets/host-keys/`: SOPS-encrypted SSH host keys injected during `nixos-anywhere` bootstrap
 - `tofu/`: OpenTofu configuration (remote AES-GCM encrypted state on Cloudflare R2)
   - `providers.tf`, `variables.tf`: Backend, AES-GCM state encryption, providers, and shared locals
@@ -45,7 +45,7 @@ OpenTofu recipes (and PBS password bootstrap/rotation in Ansible) expect these s
 
 NixOS runtime secrets live encrypted via `sops-nix`:
 - `nixos/secrets/edge.yaml`: Traefik's scoped Cloudflare DNS-01 token and `edge`'s WARP Connector token
-- `nixos/secrets/builder.yaml`: Harmonia binary cache signing key
+- `nixos/secrets/builder.yaml`: Harmonia binary cache signing key, GitHub Actions runner token, and `deploy-rs` SSH key
 - `nixos/secrets/host-keys/<host>.yaml`: SSH host keys encrypted to `&admin` so `nixos-anywhere` can inject them on first boot
 
 ## Adding a New NixOS VM & Managing Secrets
@@ -83,7 +83,7 @@ NixOS runtime secrets live encrypted via `sops-nix`:
 6. **Provision and roll out**:
    ```bash
    jj status          # snapshot new files so Nix flakes can see them
-   just nixos-check   # verify all NixOS configs evaluate cleanly
+   just check         # verify all NixOS configs evaluate cleanly and lint shell scripts
    just tofu-init     # register the new module.<name> block
    just tofu-apply    # create DNS + VM and install NixOS (injecting host-keys/<name>.yaml)
    just nixos-deploy  # update o11y scrape targets, edge Traefik routes, and apps Homepage cards
