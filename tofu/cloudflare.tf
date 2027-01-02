@@ -33,17 +33,6 @@ resource "cloudflare_dns_record" "vms" {
   comment = "Homelab VM ${each.key} (VLAN ${each.value.vlan})"
 }
 
-# Cloudflare Mesh (WARP Connector) for private L3 access to VLAN 10 (legacy single-node on edge)
-resource "cloudflare_zero_trust_tunnel_warp_connector" "edge" {
-  account_id = var.cloudflare_account_id
-  name       = "homelab-edge"
-}
-
-data "cloudflare_zero_trust_tunnel_warp_connector_token" "edge" {
-  account_id = var.cloudflare_account_id
-  tunnel_id  = cloudflare_zero_trust_tunnel_warp_connector.edge.id
-}
-
 # HA Cloudflare Mesh (WARP Connector) for warp-1 and warp-2
 resource "cloudflare_zero_trust_tunnel_warp_connector" "mesh" {
   account_id = var.cloudflare_account_id
@@ -66,7 +55,7 @@ locals {
 # Advertise VLAN 10 (10.0.10.0/24) over the WARP Connector
 resource "cloudflare_zero_trust_tunnel_cloudflared_route" "vlan10" {
   account_id = var.cloudflare_account_id
-  tunnel_id  = cloudflare_zero_trust_tunnel_warp_connector.edge.id
+  tunnel_id  = cloudflare_zero_trust_tunnel_warp_connector.mesh.id
   network    = "10.0.10.0/24"
   comment    = "Homelab VLAN 10"
 }
@@ -76,7 +65,7 @@ resource "cloudflare_zero_trust_tunnel_cloudflared_route" "lan_hosts" {
   for_each = local.lan_warp_hosts
 
   account_id = var.cloudflare_account_id
-  tunnel_id  = cloudflare_zero_trust_tunnel_warp_connector.edge.id
+  tunnel_id  = cloudflare_zero_trust_tunnel_warp_connector.mesh.id
   network    = "${each.value}/32"
   comment    = "Homelab ${each.key}"
 }

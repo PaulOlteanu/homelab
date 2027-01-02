@@ -48,12 +48,6 @@ output "pbs_encryption_keys" {
   }
 }
 
-output "warp_connector_token" {
-  description = "Legacy Cloudflare Mesh (WARP Connector) token for edge VM"
-  sensitive   = true
-  value       = data.cloudflare_zero_trust_tunnel_warp_connector_token.edge.token
-}
-
 output "warp_mesh_token" {
   description = "HA Cloudflare Mesh (WARP Connector) token for warp-1/warp-2 VMs (encrypt with sops)"
   sensitive   = true

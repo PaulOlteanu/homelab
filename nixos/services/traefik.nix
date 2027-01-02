@@ -192,11 +192,8 @@ in {
     };
   };
 
-  # Order Traefik after network-online and WARP setup (without a hard
-  # dependency) so ACME DNS-01 doesn't race warp-svc touching DNS, while
-  # still allowing local HTTPS access if WARP fails.
   systemd.services.traefik = {
-    after = ["network-online.target" "warp-connector-setup.service"];
+    after = ["network-online.target"];
     wants = ["network-online.target"];
   };
 }
