@@ -25,3 +25,17 @@ output "apps" {
     ip_address = module.apps.ip_address
   }
 }
+
+output "warp-1" {
+  value = {
+    vm_id      = module.warp-1.vm_id
+    ip_address = module.warp-1.ip_address
+  }
+}
+
+output "warp-2" {
+  value = {
+    vm_id      = module.warp-2.vm_id
+    ip_address = module.warp-2.ip_address
+  }
+}

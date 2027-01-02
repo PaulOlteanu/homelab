@@ -16,7 +16,7 @@ output "o11y" {
 }
 
 output "edge" {
-  description = "Edge VM (Traefik + Cloudflare Mesh)"
+  description = "Edge VM (Traefik reverse proxy)"
   value       = module.vms.edge
 }
 
@@ -30,6 +30,16 @@ output "apps" {
   value       = module.vms.apps
 }
 
+output "warp-1" {
+  description = "Cloudflare Mesh (WARP Connector) VM on titan1"
+  value       = module.vms.warp-1
+}
+
+output "warp-2" {
+  description = "Cloudflare Mesh (WARP Connector) VM on titan2"
+  value       = module.vms.warp-2
+}
+
 output "pbs_encryption_keys" {
   description = "Generated PBS client-side encryption keys (store in Bitwarden / bws)"
   sensitive   = true
@@ -39,7 +49,13 @@ output "pbs_encryption_keys" {
 }
 
 output "warp_connector_token" {
-  description = "Cloudflare Mesh (WARP Connector) token for edge VM (encrypt with sops)"
+  description = "Legacy Cloudflare Mesh (WARP Connector) token for edge VM"
   sensitive   = true
   value       = data.cloudflare_zero_trust_tunnel_warp_connector_token.edge.token
+}
+
+output "warp_mesh_token" {
+  description = "HA Cloudflare Mesh (WARP Connector) token for warp-1/warp-2 VMs (encrypt with sops)"
+  sensitive   = true
+  value       = data.cloudflare_zero_trust_tunnel_warp_connector_token.mesh.token
 }

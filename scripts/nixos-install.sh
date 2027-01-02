@@ -40,6 +40,34 @@ if [[ "$ready" -ne 1 ]]; then
   exit 1
 fi
 
+# On non-x86_64-linux workstations (e.g. macOS), run nixos-anywhere on builder
+# so tiny target VMs don't have to evaluate/build NixOS themselves.
+if [[ "$BUILD_ON_REMOTE" != "true" && "$(uname -s)-$(uname -m)" != "Linux-x86_64" ]]; then
+  builder_ip="$(jq -er '.vms.builder.ip' "${repo_root}/hosts.json")"
+  ssh_opts=(-A -o "UserKnownHostsFile=${repo_root}/ssh_known_hosts" -o UpdateHostKeys=no)
+
+  remote_tmp="$(ssh "${ssh_opts[@]}" "admin@${builder_ip}" 'mktemp -d')"
+  # shellcheck disable=SC2329
+  cleanup() {
+    rm -rf "$tmpdir"
+    # shellcheck disable=SC2029
+    ssh "${ssh_opts[@]}" "admin@${builder_ip}" "rm -rf '${remote_tmp}'" >/dev/null 2>&1 || true
+  }
+  trap cleanup EXIT
+
+  # shellcheck disable=SC2029
+  tar -C "$repo_root" -cf - flake.nix flake.lock hosts.json ssh-keys.json ssh_known_hosts nixos |
+    ssh "${ssh_opts[@]}" "admin@${builder_ip}" "mkdir -p '${remote_tmp}/repo' && tar -C '${remote_tmp}/repo' -xf -"
+  # shellcheck disable=SC2029
+  tar -C "$tmpdir" -cf - etc |
+    ssh "${ssh_opts[@]}" "admin@${builder_ip}" "mkdir -p '${remote_tmp}/extra-files' && tar -C '${remote_tmp}/extra-files' -xf -"
+
+  # shellcheck disable=SC2029
+  ssh "${ssh_opts[@]}" "admin@${builder_ip}" \
+    "nix run 'path:${remote_tmp}/repo#nixos-anywhere' -- --flake 'path:${remote_tmp}/repo#${VM_NAME}' --extra-files '${remote_tmp}/extra-files' --target-host 'root@${TARGET_IP}'"
+  exit 0
+fi
+
 args=(
   --flake "$FLAKE_REF"
   --extra-files "$tmpdir"

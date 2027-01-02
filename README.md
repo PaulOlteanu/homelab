@@ -47,7 +47,7 @@ Proxmox VE cluster managed with OpenTofu, NixOS (`disko` + `deploy-rs` + `sops-n
    just sops-edit <name>
    ```
    Then reference `sops.defaultSopsFile = ../secrets/<name>.yaml;` and `sops.secrets.<key> = {};` in `nixos/hosts/<name>.nix`.
-5. **Add the OpenTofu VM definition in `tofu/vms/<name>.tf`** calling `../modules/nixos-vm` (set `build_on_remote = true` if provisioning from macOS).
+5. **Add the OpenTofu VM definition in `tofu/vms/<name>.tf`** calling `../modules/nixos-vm`.
 6. **Provision and roll out**:
    ```bash
    jj status          # snapshot new files so Nix flakes can see them

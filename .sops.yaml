@@ -4,7 +4,8 @@ keys:
   - &o11y age1s5mpr5x6v9lkz927r2l6ryymwu7cpjekzhwvge78lzwrekcvgcqsmvagvy
   - &builder age1hp7vu8t68kyw2ywrrd46l5mdv2vtuc62v8xf6s5jxhnu5thgduws7k0g6f
   - &apps age1398qzhw29ept5uvgccqrmf4swz20rtlxtcws99xactg27325c5fqtsu0qe
-
+  - &warp-1 age1uh46f0l8n0enhxx7m5rcqpcjpu8w5cw9qj3ggc8xwkjhwd7mmdwq3c9wvy
+  - &warp-2 age1kf3r3xpgu6askxvpj69fhq0yl409n693chdte00d34rnj737p4kqvv44cs
 creation_rules:
   - path_regex: nixos/secrets/host-keys/[^/]+\.yaml$
     key_groups:
@@ -30,3 +31,9 @@ creation_rules:
       - age:
           - *admin
           - *apps
+  - path_regex: nixos/secrets/warp\.yaml$
+    key_groups:
+      - age:
+          - *admin
+          - *warp-1
+          - *warp-2
