@@ -1,0 +1,39 @@
+name: Recover WARP on edge
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - ".github/workflows/recover-warp.yml"
+  workflow_dispatch:
+
+jobs:
+  recover:
+    runs-on: [self-hosted, homelab]
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Re-register WARP Connector on edge
+        run: |
+          set -euo pipefail
+          eval "$(ssh-agent -s)"
+          trap 'ssh-agent -k' EXIT
+          ssh-add "$DEPLOY_SSH_KEY"
+
+          ssh -o UserKnownHostsFile=ssh_known_hosts -o UpdateHostKeys=no admin@10.0.10.10 '
+            set -euo pipefail
+            sudo systemctl restart cloudflare-warp
+            for _ in $(seq 1 15); do
+              if warp-cli --accept-tos status >/dev/null 2>&1; then
+                break
+              fi
+              sleep 1
+            done
+            warp-cli --accept-tos registration delete || true
+            sudo systemctl restart warp-connector-setup
+            sleep 5
+            warp-cli --accept-tos status
+            warp-cli --accept-tos registration show
+          '
