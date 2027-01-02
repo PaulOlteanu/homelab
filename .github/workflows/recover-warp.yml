@@ -24,14 +24,9 @@ jobs:
 
           ssh -o UserKnownHostsFile=ssh_known_hosts -o UpdateHostKeys=no admin@10.0.10.10 '
             set -euo pipefail
-            sudo systemctl restart cloudflare-warp
-            for _ in $(seq 1 15); do
-              if warp-cli --accept-tos status >/dev/null 2>&1; then
-                break
-              fi
-              sleep 1
-            done
-            warp-cli --accept-tos registration delete || true
+            sudo systemctl stop warp-connector-setup cloudflare-warp || true
+            sudo rm -rf /var/lib/cloudflare-warp/*
+            sudo systemctl start cloudflare-warp
             sudo systemctl restart warp-connector-setup
             sleep 5
             warp-cli --accept-tos status
